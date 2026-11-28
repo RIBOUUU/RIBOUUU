@@ -224,6 +224,6 @@ function drawAt(t) {
 window.END = 30;
 
 window.renderAt = t => { drawAt(t); return cv.toDataURL('image/jpeg', 0.94); };
-window.END = 4; window.READY = true;
+window.READY = true;
 if (!P.has('capture')) { const st = performance.now(); (function loop() { drawAt((performance.now() - st) / 1000); requestAnimationFrame(loop); })(); }
 </script></body></html>
