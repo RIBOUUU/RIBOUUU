@@ -82,7 +82,7 @@ function tint(col) { tc.globalCompositeOperation = 'source-over'; tc.clearRect(0
 // chaque pas = une plaque qui s'allume ET une note grave du morceau (le son n'existe que par ses pas).
 // pas cales sur la sonate (un pas par temps) ; chaque plaque d'egout activee continue de vibrer a chaque temps
 const SJ = (() => { const x = new XMLHttpRequest(); x.open('GET', 'scene1.json', false); x.send(); return JSON.parse(x.responseText); })();
-const ST = SJ.steps, BEAT = ST[1] - ST[0];
+const ST = SJ.steps, BEAT = ST[1] - ST[0], ECART = +(P.get('ecart') || 2);
 const STRIDE = 260 * S;                                 // longueur d'un pas (px)
 const GROUND = H * 0.72;
 function walkState(t) {                                 // position + phase de marche : un pied se pose a chaque pas
@@ -119,10 +119,11 @@ function decor(camX) {                                  // rue de nuit, eteinte 
 function plates(camX) {                                 // plaques d'egout : une sous chaque pas
   const t = window.__t;
   ST.forEach((ts, k) => {
+    if (k % ECART) return;                               // une plaque seulement tous les ECART pas
     const x = W * 0.5 + (k + 0.15) * STRIDE - camX, y = GROUND + 46 * S;
     if (x < -200 || x > W + 200) return;
     let on = 0;
-    if (t >= ts) { const since = (t - ts) % BEAT, first = t - ts < BEAT; on = (first ? 1.0 : 0.45) * Math.exp(-since / 0.5); }  // apres : elle revibre a chaque temps
+    if (t >= ts) { const since = (t - ts) % (BEAT * ECART), first = t - ts < BEAT * ECART; on = (first ? 1.0 : 0.45) * Math.exp(-since / 0.5); }  // apres : elle revibre a chaque temps
     const press = t >= ts && t - ts < 0.2 ? 5 * S * Math.sin((t - ts) / 0.2 * Math.PI) : 0, k_ = (t >= ts ? 0.35 : 0.12) + on;
     glowStroke(() => { ctx.ellipse(x, y + press, 95 * S, 13 * S, 0, 0, 7); }, '#2fd6ff', 4 * S, k_);
     glowStroke(() => { ctx.ellipse(x, y + press, 60 * S, 8 * S, 0, 0, 7); }, '#2fd6ff', 2.5 * S, k_ * 0.8);
