@@ -101,7 +101,7 @@ function walkPose(t) {
   const ph = (t / CYCLE) % 1, A = legAngles(ph), B = legAngles((ph + 0.5) % 1);
   const swing = 0.22;                                   // bras : balancement oppose aux jambes, mou (il est triste)
   const aA = -swing * Math.cos(2 * Math.PI * ph), aB = -aA;
-  return { torse: Math.PI - 0.2, tete: -0.55 + 0.04 * Math.sin(4 * Math.PI * ph),
+  return { torse: Math.PI - 0.05, tete: -0.45 + 0.04 * Math.sin(4 * Math.PI * ph),
     cuisseD: A[0], tibiaD: A[1], cuisseG: B[0], tibiaG: B[1],
     brasD: aA, avD: aA + 0.12, brasG: aB, avG: aB + 0.12 };
 }
