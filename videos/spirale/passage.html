@@ -149,20 +149,14 @@ function drawAt(t) {
     for (let x = -6; x <= 6; x += 1.5) glow(() => { ctx.moveTo(...proj(x, z)); ctx.lineTo(...proj(x, z2)); }, '#3b5bff', 1.5 * S, 0.25); };
   curb(Z0 - 0.3, false); curb(Z1 + 0.3, true);
   // bords de la route (de gauche a droite) : la route passe devant nous de gauche a droite
-  const on = t >= T_ON, flash = on ? Math.exp(-(t - T_ON) / 0.4) : 0;
-  const fill = on ? Math.min(1, (t - T_ON) / 1.0) : 0;                       // les cases se remplissent en 1 s
-  const beat = on ? Math.exp(-((t - T_ON) % TRI) / 0.2) : 0;                 // ensuite elles pulsent sur chaque note
+  // clignote sur chaque note de la mesure : bleu (allume) / noir (eteint)
+  const started = t >= T_ON, ph = started ? ((t - T_ON) % TRI) / TRI : 1, blue = started && ph < 0.55;
   for (let k = 0; k < NB; k++) {
-    const z0 = Z0 + 2 * k * BW, z1 = z0 + BW, X = 2.4;
-    const quad = [proj(-X, z0), proj(X, z0), proj(X, z1), proj(-X, z1)];
-    glow(poly(quad), on ? '#2fd6ff' : '#6a7aa8', (on ? 4 : 2.5) * S, on ? 0.85 + 0.15 * beat + 0.4 * flash : 0.35);   // contour : tout s'allume d'un coup
-    if (fill > 0) {                                                          // remplissage de chaque case, du bas vers le haut, toutes en meme temps
-      const zf = z0 + (z1 - z0) * fill, Q = [proj(-X, z0), proj(X, z0), proj(X, zf), proj(-X, zf)];
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.45 + 0.25 * beat + 0.3 * flash; ctx.fillStyle = '#2fd6ff'; ctx.beginPath(); poly(Q)(); ctx.fill();
-      ctx.filter = `blur(${18 * S}px)`; ctx.globalAlpha = 0.35 * (0.6 + 0.4 * beat); ctx.beginPath(); poly(Q)(); ctx.fill(); ctx.filter = 'none';
-      ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
-    }
+    const z0 = Z0 + 2 * k * BW, z1 = z0 + BW, X = 2.4, quad = [proj(-X, z0), proj(X, z0), proj(X, z1), proj(-X, z1)];
+    if (!blue) { glow(poly(quad), '#3a4a7a', 2 * S, started ? 0.12 : 0.35); continue; }       // noir : juste un fantome de contour
+    glow(poly(quad), '#2fd6ff', 4 * S, 1);
+    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.85; ctx.fillStyle = '#2fd6ff'; ctx.beginPath(); poly(quad)(); ctx.fill();
+    ctx.filter = `blur(${22 * S}px)`; ctx.globalAlpha = 0.45; ctx.beginPath(); poly(quad)(); ctx.fill(); ctx.filter = 'none'; ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   }
 }
 window.END = 6;
