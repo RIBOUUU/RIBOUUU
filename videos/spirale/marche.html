@@ -92,16 +92,16 @@ function poseAt(t) {                                   // Catmull-Rom : pas d'a-
 const CYCLE = 1.25;                                     // duree d'un cycle complet (2 pas)
 function legAngles(ph) {                                // ph 0 = talon qui touche le sol devant
   const th = 0.34 * Math.cos(2 * Math.PI * ph);        // cuisse : devant -> derriere (appui) -> devant (balancier)
-  let k = 0.1 * Math.max(0, Math.sin(2 * Math.PI * ph / 0.3)) * (ph < 0.15 ? 1 : 0);         // petit amorti a la pose
-  if (ph >= 0.5) k = 0.85 * Math.pow(Math.sin(Math.PI * (ph - 0.5) / 0.5), 1.4);              // genou plie pendant le balancier
-  else if (ph > 0.35) k = 0.25 * Math.sin(Math.PI * (ph - 0.35) / 0.3);                      // le pied arriere decolle
+  // genou : une seule courbe continue (aucun saut) - petit amorti a la pose, puis flexion douce du decollage au balancier
+  let k = ph < 0.15 ? 0.1 * Math.sin(Math.PI * ph / 0.15) : 0;
+  if (ph > 0.35) k = 0.85 * Math.pow(Math.sin(Math.PI * (ph - 0.35) / 0.65), 1.3);
   return [th, th - k];
 }
 function walkPose(t) {
   const ph = (t / CYCLE) % 1, A = legAngles(ph), B = legAngles((ph + 0.5) % 1);
   const swing = 0.22;                                   // bras : balancement oppose aux jambes, mou (il est triste)
   const aA = -swing * Math.cos(2 * Math.PI * ph), aB = -aA;
-  return { torse: Math.PI - 0.05, tete: -0.45,
+  return { torse: Math.PI - 0.05, tete: -0.45 + 0.04 * Math.sin(4 * Math.PI * ph),
     cuisseD: A[0], tibiaD: A[1], cuisseG: B[0], tibiaG: B[1],
     brasD: aA, avD: aA + 0.12, brasG: aB, avG: aB + 0.12 };
 }
@@ -118,7 +118,7 @@ function drawAt(t) {
   const legLen = (L.cuisse + L.tibia) * S;
   const footDrop = ([th, sh]) => L.cuisse * S * Math.cos(th) + L.tibia * S * Math.cos(sh);
   const support = Math.max(footDrop(legAngles(ph)), footDrop(legAngles((ph + 0.5) % 1)));
-  const hipY = groundY - legLen * 0.955;                 // hanche a hauteur constante : aucun rebond, mouvement fluide
+  const hipY = groundY - support - 6 * S;
   const sc = 1.3; ctx.save(); ctx.translate(W * 0.5, groundY); ctx.scale(sc, sc); ctx.translate(-W * 0.5, -groundY);
   const sk = skeleton(p, W * 0.48, hipY);
   drawNeon(sk, 0.95); ctx.restore();
