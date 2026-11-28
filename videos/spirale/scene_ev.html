@@ -112,6 +112,18 @@ function dove(cx, cy, size, flip, rot) {                // colombe : un seul con
   glow(path, '#cfe0ff', Math.max(2, size * 0.035), 1);
   glow(() => { const e = [cx + size * 0.8 * flip, cy - size * 0.12]; ctx.arc(e[0], e[1], size * 0.025, 0, 7); }, '#cfe0ff', Math.max(1.5, size * 0.02), 0.9);   // oeil
 }
+function canette(cx, cy, h, rot, k = 1) {               // canette en neon (repere local : hauteur h, couchee si rot ~ pi/2)
+  const T = (x, y) => [cx + h * (x * Math.cos(rot) - y * Math.sin(rot)), cy + h * (x * Math.sin(rot) + y * Math.cos(rot))];
+  const P = pts => () => { ctx.moveTo(...T(...pts[0])); for (let i = 1; i < pts.length; i++) ctx.lineTo(...T(...pts[i])); };
+  const E = (x, y, rx, ry) => () => { for (let i = 0; i <= 40; i++) { const a = i / 40 * 6.283, p = T(x + rx * Math.cos(a), y + ry * Math.sin(a)); i ? ctx.lineTo(...p) : ctx.moveTo(...p); } };
+  const C = '#3fe8ff', w = Math.max(2, h * 0.035);
+  glow(P([[-0.28, -0.42], [-0.32, -0.3], [-0.32, 0.36], [-0.29, 0.44], [0.29, 0.44], [0.32, 0.36], [0.32, -0.3], [0.28, -0.42]]), C, w, k);   // corps
+  glow(E(0, -0.43, 0.28, 0.07), C, w, k); glow(E(0, -0.43, 0.22, 0.05), C, w * 0.7, k);                                                     // bord du dessus
+  glow(E(0.05, -0.44, 0.07, 0.025), C, w * 0.7, k); glow(E(0.11, -0.44, 0.03, 0.012), C, w * 0.6, k);                                         // languette
+  glow(P([[-0.25, -0.26], [-0.12, -0.25]]), C, w * 0.8, k); glow(P([[0.06, -0.25], [0.24, -0.28]]), C, w * 0.8, k);                         // creux du haut
+  glow(P([[-0.27, 0.32], [-0.18, 0.37]]), C, w * 0.8, k); glow(P([[0.02, 0.38], [0.1, 0.38]]), C, w * 0.8, k);                                // creux du bas
+  glow(E(0, 0.45, 0.27, 0.04), C, w * 0.7, k);
+}
 function lit(path, col, k) { glow(path, col, 4 * S, k); }
 function halo(x, y, r, col, a) { ctx.globalCompositeOperation = 'lighter'; ctx.filter = `blur(${r * 0.5}px)`; ctx.globalAlpha = a; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); ctx.filter = 'none'; ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; }
 function poly(pts) { return () => { ctx.moveTo(...pts[0]); pts.slice(1).forEach(p => ctx.lineTo(...p)); ctx.closePath(); }; }
@@ -141,11 +153,10 @@ function drawAt(t) {
       dove(px, py - h * sc_(z) * 0.55, size, flip, rot);
     }
   }
-  // MESURE 3 : la canette qu'il a tapee (elle roule, laisse des traits de mouvement)
-  if (EV >= 3) { const z = EV === 3 ? 12.6 : 16, x = EV === 3 ? 0.9 : 1.6, [cx, cy] = proj(x, z), s = sc_(z), k = EV === 3 ? 1 : 0.5;
-    lit(() => { ctx.ellipse(cx, cy - 0.06 * s, 0.07 * s, 0.11 * s, 0.4, 0, 7); }, '#7dffb0', k);
-    lit(() => { ctx.ellipse(cx + 0.16 * s, cy - 0.12 * s, 0.07 * s, 0.11 * s, 0.4, 0, 7); }, '#7dffb0', k);
-    if (EV === 3) for (let q = 1; q < 4; q++) glow(() => { ctx.moveTo(cx - q * 0.25 * s, cy - 0.08 * s); ctx.lineTo(cx - q * 0.25 * s - 0.2 * s, cy - 0.08 * s); }, '#7dffb0', 2 * S, 0.5 / q); }
+  // MESURE 3 : la canette (style enseigne : contour, bord superieur, languette, petits creux) qui roule apres son coup de pied
+  if (EV >= 3) { const z = EV === 3 ? 3.4 + CAMZ : 16, x = EV === 3 ? 1.0 : 1.6, [cx, cy] = proj(x, z), s = sc_(z), k = EV === 3 ? 1 : 0.5;
+    canette(cx, cy - 0.22 * s, 0.55 * s, -1.25, k);
+    if (EV === 3) for (let q = 1; q < 4; q++) glow(() => { ctx.moveTo(cx - (0.32 + q * 0.18) * s, cy - (0.05 + 0.08 * q) * s); ctx.lineTo(cx - (0.48 + q * 0.18) * s, cy - (0.05 + 0.08 * q) * s); }, '#3fe8ff', 2.5 * S, 0.6 / q); }
   // MESURE 4 : vitrine qui s'eclaire (immeuble de droite)
   { const z0 = 16.5, z1 = 19.5, x = 3.3, A = proj(x, z0), B = proj(x, z1), s0 = sc_(z0), s1 = sc_(z1);
     const pts = [[A[0], A[1] - 0.3 * s0 * 0.55], [A[0], A[1] - 2.6 * s0 * 0.55], [B[0], B[1] - 2.6 * s1 * 0.55], [B[0], B[1] - 0.3 * s1 * 0.55]];
