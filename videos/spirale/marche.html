@@ -101,7 +101,7 @@ function walkPose(t) {
   const ph = (t / CYCLE) % 1, A = legAngles(ph), B = legAngles((ph + 0.5) % 1);
   const swing = 0.22;                                   // bras : balancement oppose aux jambes, mou (il est triste)
   const aA = -swing * Math.cos(2 * Math.PI * ph), aB = -aA;
-  return { torse: Math.PI - 0.05, tete: -0.45 + 0.04 * Math.sin(4 * Math.PI * ph),
+  return { torse: Math.PI - 0.05, tete: -0.45,
     cuisseD: A[0], tibiaD: A[1], cuisseG: B[0], tibiaG: B[1],
     brasD: aA, avD: aA + 0.12, brasG: aB, avG: aB + 0.12 };
 }
@@ -118,7 +118,7 @@ function drawAt(t) {
   const legLen = (L.cuisse + L.tibia) * S;
   const footDrop = ([th, sh]) => L.cuisse * S * Math.cos(th) + L.tibia * S * Math.cos(sh);
   const support = Math.max(footDrop(legAngles(ph)), footDrop(legAngles((ph + 0.5) % 1)));
-  const hipY = groundY - support - 6 * S;
+  const hipY = groundY - legLen * 0.955;                 // hanche a hauteur constante : aucun rebond, mouvement fluide
   const sc = 1.3; ctx.save(); ctx.translate(W * 0.5, groundY); ctx.scale(sc, sc); ctx.translate(-W * 0.5, -groundY);
   const sk = skeleton(p, W * 0.48, hipY);
   drawNeon(sk, 0.95); ctx.restore();
