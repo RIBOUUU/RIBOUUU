@@ -124,6 +124,17 @@ function canette(cx, cy, h, rot, k = 1) {               // canette en neon (repe
   glow(P([[-0.27, 0.32], [-0.18, 0.37]]), C, w * 0.8, k); glow(P([[0.02, 0.38], [0.1, 0.38]]), C, w * 0.8, k);                                // creux du bas
   glow(E(0, 0.45, 0.27, 0.04), C, w * 0.7, k);
 }
+const DOVE_SOL = [[0.62,-0.62],[0.5,-0.72],[0.36,-0.66],[0.3,-0.48],[0.1,-0.36],[-0.3,-0.3],[-0.62,-0.18],[-0.88,-0.2],[-0.66,-0.06],[-0.34,0.02],[0.0,0.06],[0.3,0.0],[0.46,-0.18],[0.52,-0.4],[0.62,-0.5],[0.74,-0.56],[0.62,-0.62]];
+function doveSol(cx, cy, size, flip) {                  // colombe posee : corps rond, aile repliee, petites pattes
+  const pts = DOVE_SOL.map(([x, y]) => [cx + size * x * flip, cy + size * y]);
+  const path = () => { const n = pts.length; ctx.moveTo(...pts[0]);
+    for (let i = 0; i < n - 1; i++) { const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(n - 1, i + 2)];
+      ctx.bezierCurveTo(p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6, p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6, p2[0], p2[1]); } };
+  glow(path, '#cfe0ff', Math.max(2, size * 0.04), 0.9);
+  glow(() => { ctx.moveTo(cx + size * 0.32 * flip, cy - size * 0.3); ctx.quadraticCurveTo(cx - size * 0.05 * flip, cy - size * 0.12, cx - size * 0.45 * flip, cy - size * 0.1); }, '#cfe0ff', Math.max(1.5, size * 0.03), 0.8);  // aile repliee
+  glow(() => { ctx.moveTo(cx + size * 0.05 * flip, cy + size * 0.05); ctx.lineTo(cx + size * 0.08 * flip, cy + size * 0.2); ctx.moveTo(cx + size * 0.2 * flip, cy + size * 0.03); ctx.lineTo(cx + size * 0.22 * flip, cy + size * 0.2); }, '#cfe0ff', Math.max(1.5, size * 0.025), 0.8);  // pattes
+  glow(() => { ctx.arc(cx + size * 0.5 * flip, cy - size * 0.64, size * 0.025, 0, 7); }, '#cfe0ff', Math.max(1, size * 0.02), 0.9);
+}
 function lit(path, col, k) { glow(path, col, 4 * S, k); }
 function halo(x, y, r, col, a) { ctx.globalCompositeOperation = 'lighter'; ctx.filter = `blur(${r * 0.5}px)`; ctx.globalAlpha = a; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); ctx.filter = 'none'; ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; }
 function poly(pts) { return () => { ctx.moveTo(...pts[0]); pts.slice(1).forEach(p => ctx.lineTo(...p)); ctx.closePath(); }; }
@@ -155,13 +166,11 @@ function drawAt(t) {
     if (EV >= 2) { const k = EV === 2 ? 1 : 0.5; halo(bx - 0.9 * s, by - 4.0 * s * 0.55, 0.9 * s, '#ffd27a', 0.55 * k); halo(bx - 0.9 * s, by - 4.0 * s * 0.55, 0.25 * s, '#fff2cc', 0.9 * k);
       ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.18 * k; ctx.fillStyle = '#ffd27a'; ctx.beginPath(); ctx.moveTo(bx - 0.9 * s, by - 4 * s * 0.55); ctx.lineTo(...proj(x - 2.2, z - 1)); ctx.lineTo(...proj(x + 0.4, z + 1)); ctx.fill(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; } }
   // MESURE 2 : des colombes en neon (un seul trait continu, comme une enseigne) s'envolent quand il passe
-  if (EV === 2) {
-    const R2 = (() => { let q = 7; return () => ((q = (q * 1664525 + 1013904223) >>> 0) / 4294967296); })();
-    const birds = [[-1.3, 3.0, 1.7, 1, -0.15], [1.5, 3.6, 2.4, -1, 0.1], [-0.2, 4.6, 2.9, 1, 0.05], [2.3, 7.0, 4.6, -1, -0.1], [-2.4, 7.5, 4.8, 1, 0.2]];
-    for (const [x, zr, h, flip, rot] of birds) {
-      const z = CAMZ + zr, [px, py] = proj(x, z), size = sc_(z) * 0.55;
-      dove(px, py - h * sc_(z) * 0.55, size, flip, rot);
-    }
+  if (EV === 2) {                                       // posees sur le passage pieton ; celles pres de lui s'envolent a son arrivee
+    const posees = [[-1.6, 4.4, 1], [1.5, 5.0, -1], [0.5, 5.9, 1], [-0.9, 6.6, -1]].map(([x, z, f]) => [x, z + CAMZ - 1.0, f]);
+    for (const [x, z, f] of posees) { const [px, py] = proj(x, z); doveSol(px, py, sc_(z) * 0.32, f); }
+    const envol = [[-1.0, 2.6, 0.6, 1, -0.35], [1.1, 2.8, 1.1, -1, 0.3], [-0.3, 3.3, 1.7, 1, -0.15], [1.8, 3.4, 0.35, -1, 0.45]].map(([x, z, h, f, r]) => [x, z + CAMZ, h, f, r]);
+    for (const [x, z, h, f, r] of envol) { const [px, py] = proj(x, z); dove(px, py - h * sc_(z) * 0.55, sc_(z) * 0.42, f, r); }
   }
   // MESURE 3 : la canette (style enseigne : contour, bord superieur, languette, petits creux) qui roule apres son coup de pied
   if (EV >= 3) { const z = EV === 3 ? 3.4 + CAMZ : 16, x = EV === 3 ? 1.0 : 1.6, [cx, cy] = proj(x, z), s = sc_(z), k = EV === 3 ? 1 : 0.5;
