@@ -176,15 +176,17 @@ function buildCap() {
 const HILITE = /lapin|girafe|faux|arnaque|paie|payer|venir|dame|monsieur|pire|mignonne|théorie|1880|argot/i;
 function captions(t) {
   const g = CAP.find(c => t >= c.s && t < c.e + .12); if (!g) return;
-  const SZ = 76; font(SZ); const widths = g.words.map(w => ctx.measureText(w.w).width), GAP = 30;
+  const SZ = 76, GAP = 30, EM = 1.12, isEm = w => /[A-ZÀ-Ý]{2}/.test(w.w);
+  font(SZ); const widths = g.words.map(w => ctx.measureText(w.w).width * (isEm(w) ? EM : 1) * 1.04);
   const total = widths.reduce((a, b) => a + b, 0) + GAP * (widths.length - 1); let x = -total / 2;
-  const pop = eBack(prog(t, g.s, g.s + .16)), gi = CAP.indexOf(g), tilt = (gi % 2 ? 1 : -1) * .025;
-  at(540, 1470, lerp(.6, 1, pop), tilt, () => {
+  const fit = Math.min(1, 880 / total); // la ligne ne sort jamais de l'écran
+  const pop = eBack(prog(t, g.s, g.s + .16)), gi = CAP.indexOf(g), tilt = (gi % 2 ? 1 : -1) * .02;
+  at(540, 1470, lerp(.6, 1, pop) * fit, tilt, () => {
     g.words.forEach((w, i) => {
-      const cur = t >= w.s && t < w.e + .05, emph = /[A-ZÀ-Ý]{2}/.test(w.w), col = emph ? '#ffd23f' : cur ? '#ffd23f' : (HILITE.test(w.w) ? '#ffe68a' : '#ffffff');
+      const cur = t >= w.s && t < w.e + .05, emph = isEm(w), col = emph || cur ? '#ffd23f' : (HILITE.test(w.w) ? '#ffe68a' : '#ffffff');
       const xx = x + widths[i] / 2;
       const kc = cur ? eBack(prog(t, w.s, w.s + .12)) : 0;
-      at(xx, -kc * 8, cur ? lerp(1, emph ? 1.16 : 1.07, kc) : 1, emph && cur ? -.04 : 0, () => txt(w.w, 0, 0, SZ, col, { align: 'center', stroke: 14, strokeCol: 'rgba(0,0,0,.9)', shY: 7 }));
+      at(xx, -kc * 8, (emph ? EM : 1) * (cur ? lerp(1, 1.06, kc) : 1), emph && cur ? -.04 : 0, () => txt(w.w, 0, 0, SZ, col, { align: 'center', stroke: 14, strokeCol: 'rgba(0,0,0,.9)', shY: 7 }));
       x += widths[i] + GAP;
     });
   });
