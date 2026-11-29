@@ -1,0 +1,337 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Bonhomme neon</title>
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style></head><body>
+<script>
+// Petit bonhomme en NEON : silhouette epaisse dont on ne dessine que le CONTOUR (tube lumineux),
+// coeur blanc + halo bleu. Squelette articule (poses interpolees) pour pouvoir l'animer.
+const P = new URLSearchParams(location.search);
+const W = +(P.get('w') || 1080), H = +(P.get('h') || 1920);
+const cv = document.createElement('canvas'); cv.width = W; cv.height = H; document.body.appendChild(cv);
+const ctx = cv.getContext('2d');
+const S = W / 1080;                                   // echelle
+const COL = P.get('c') || '#3b5bff';                  // couleur du neon
+// silhouette = traits tres epais (membres) ; on garde seulement le bord : trait large - trait plus fin
+const LIMB = 96 * S, TUBE = 11 * S;
+// longueurs des os (px a 1080 de large)
+const L = { torse: 250, cou: 50, bras: 170, avbras: 150, cuisse: 220, tibia: 200, tete: 78 };
+// pose = angle de chaque os a l'ecran (0 = vers le bas, +pi/2 = vers la droite, -pi/2 = vers la gauche, pi = vers le haut)
+const POSES = {
+  debout: { torse: Math.PI, brasG: -0.25, avG: -0.1, brasD: 0.25, avD: 0.1, cuisseG: -0.12, tibiaG: -0.05, cuisseD: 0.12, tibiaD: 0.05, tete: 0 },
+  salut:  { torse: Math.PI + 0.06, brasG: -2.45, avG: -3.0, brasD: 1.15, avD: 0.25, cuisseG: -0.12, tibiaG: -0.08, cuisseD: 0.45, tibiaD: 1.9, tete: 0.08 },   // comme la reference
+  danse1: { torse: Math.PI - 0.1, brasG: -2.55, avG: -2.95, brasD: 2.55, avD: 2.95, cuisseG: -0.35, tibiaG: -0.2, cuisseD: 0.35, tibiaD: 0.2, tete: -0.12 },
+  danse2: { torse: Math.PI + 0.12, brasG: -1.25, avG: -0.35, brasD: 1.25, avD: 0.35, cuisseG: -0.1, tibiaG: -0.05, cuisseD: 0.75, tibiaD: 1.7, tete: 0.15 },
+  saut:   { torse: Math.PI, brasG: -2.2, avG: -2.35, brasD: 2.2, avD: 2.35, cuisseG: -0.6, tibiaG: -0.6, cuisseD: 0.6, tibiaD: 0.6, tete: 0 },
+};
+const mirror = p => ({ torse: 2 * Math.PI - p.torse, brasG: -p.brasD, avG: -p.avD, brasD: -p.brasG, avD: -p.avG, cuisseG: -p.cuisseD, tibiaG: -p.tibiaD, cuisseD: -p.cuisseG, tibiaD: -p.tibiaG, tete: -p.tete, queue: p.queue || 0 });
+const lerpPose = (a, b, u) => { const o = {}; for (const k in a) o[k] = a[k] + (b[k] - a[k]) * u; return o; };
+const ease = u => u * u * (3 - 2 * u);
+const dir = a => [Math.sin(a), Math.cos(a)];          // 0 = vers le bas (y ecran vers le bas)
+function skeleton(p, hx, hy, femme = false) {                         // membres = COURBES (aucun angle) : debut -> articulation -> fin
+  const crv = []; const pt = (x, y, a, l) => { const [dx, dy] = dir(a); return [x + dx * l * S, y + dy * l * S]; };
+  const limb = (x, y, a1, l1, a2, l2) => { const j = pt(x, y, a1, l1), e = pt(j[0], j[1], a2, l2);
+    // point de controle tel que la courbe passe par l'articulation -> arrondi doux
+    crv.push([x, y, 2 * j[0] - (x + e[0]) / 2, 2 * j[1] - (y + e[1]) / 2, e[0], e[1]]); return e; };
+  const sh = pt(hx, hy, p.torse, L.torse);
+  const mid = pt(hx, hy, p.torse + 0.5 * p.tete, L.torse * 0.5);        // le dos se courbe un peu avec la tete
+  crv.push([hx, hy, 2 * mid[0] - (hx + sh[0]) / 2, 2 * mid[1] - (hy + sh[1]) / 2, sh[0], sh[1]]);
+  limb(sh[0], sh[1], p.brasG, L.bras, p.avG, L.avbras); limb(sh[0], sh[1], p.brasD, L.bras, p.avD, L.avbras);
+  limb(hx, hy, p.cuisseG, L.cuisse, p.tibiaG, L.tibia); limb(hx, hy, p.cuisseD, L.cuisse, p.tibiaD, L.tibia);
+  const [hdx, hdy] = dir(p.torse + p.tete); const head = [sh[0] + hdx * (L.tete + 58) * S, sh[1] + hdy * (L.tete + 58) * S];   // tete detachee (petit espace)
+  let skirt = null, tail = null;
+  if (femme) {                                         // robe trapeze (arrondie) + queue de cheval qui ondule
+    const dn = p.torse + Math.PI, [dx, dy] = dir(dn), nx = -dy, ny = dx, top = pt(hx, hy, p.torse, 45), bot = pt(hx, hy, dn, 200);
+    skirt = [[top[0] - nx * 40 * S, top[1] - ny * 40 * S], [top[0] + nx * 40 * S, top[1] + ny * 40 * S], [bot[0] + nx * 155 * S, bot[1] + ny * 155 * S], [bot[0] - nx * 155 * S, bot[1] - ny * 155 * S]];
+    const back = p.torse + p.tete + 1.0, a0 = pt(head[0], head[1], back, L.tete * 1.15), mid = pt(a0[0], a0[1], back + 0.9 + 0.5 * (p.queue || 0), 85), e = pt(mid[0], mid[1], back + 2.0 + 0.9 * (p.queue || 0), 95);
+    tail = [a0[0], a0[1], mid[0], mid[1], e[0], e[1]];
+  }
+  return { crv, head, skirt, tail };
+}
+// trace le CONTOUR de la silhouette dans un calque (trait epais en couleur, puis on « vide » l'interieur)
+const lay = document.createElement('canvas'); lay.width = W; lay.height = H; const lc = lay.getContext('2d');
+function outline(sk, width) {
+  lc.clearRect(0, 0, W, H); lc.lineCap = lc.lineJoin = 'round';
+  const pass = (w, mode) => { lc.globalCompositeOperation = mode; lc.strokeStyle = '#fff'; lc.fillStyle = '#fff'; lc.lineWidth = w;
+    lc.beginPath(); for (const [x1, y1, cx, cy, x2, y2] of sk.crv) { lc.moveTo(x1, y1); lc.quadraticCurveTo(cx, cy, x2, y2); } lc.stroke();
+    if (sk.skirt) { lc.lineWidth = w - LIMB + 40 * S; lc.beginPath(); sk.skirt.forEach(([x, y], i) => i ? lc.lineTo(x, y) : lc.moveTo(x, y)); lc.closePath(); lc.fill(); lc.stroke(); }
+    if (sk.tail) { lc.lineWidth = w - LIMB + 44 * S; lc.beginPath(); lc.moveTo(sk.tail[0], sk.tail[1]); lc.quadraticCurveTo(sk.tail[2], sk.tail[3], sk.tail[4], sk.tail[5]); lc.stroke(); }
+  };
+  pass(LIMB + width, 'source-over');                 // silhouette un peu plus grosse
+  pass(LIMB - width, 'destination-out');             // moins la silhouette un peu plus fine = le tube
+  // tete : anneau separe (le cou reste ouvert comme sur un vrai neon)
+  lc.globalCompositeOperation = 'source-over'; lc.lineWidth = width; lc.beginPath(); lc.arc(sk.head[0], sk.head[1], L.tete * S, 0, 7); lc.stroke();
+  lc.globalCompositeOperation = 'destination-out'; lc.beginPath(); lc.arc(sk.head[0], sk.head[1], L.tete * S - width / 2, 0, 7); lc.fill();
+  lc.globalCompositeOperation = 'source-over';
+}
+function clearBg() { ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); }
+function drawNeon(sk, flicker = 1, COL = '#3b5bff', CORE2 = '#8fa8ff') {
+  outline(sk, TUBE);
+  ctx.globalCompositeOperation = 'lighter';
+  for (const [blur, alpha, col] of [[70, 0.7, COL], [32, 0.9, COL], [14, 1.0, COL], [5, 1.0, CORE2]]) {   // halo bleu en couches
+    ctx.filter = `blur(${blur * S}px)`; ctx.globalAlpha = alpha * flicker;
+    tint(col); ctx.drawImage(tintC, 0, 0);
+  }
+  ctx.filter = 'none'; ctx.globalAlpha = 1;
+  outline(sk, TUBE * 0.45); tint(COL === '#3b5bff' ? '#f4f7ff' : '#fff2f8'); ctx.drawImage(tintC, 0, 0);       // coeur blanc du tube
+  ctx.globalCompositeOperation = 'source-over';
+}
+const tintC = document.createElement('canvas'); tintC.width = W; tintC.height = H; const tc = tintC.getContext('2d');
+function tint(col) { tc.globalCompositeOperation = 'source-over'; tc.clearRect(0, 0, W, H); tc.drawImage(lay, 0, 0); tc.globalCompositeOperation = 'source-in'; tc.fillStyle = col; tc.fillRect(0, 0, W, H); }
+
+// ---------- petite animation de demo (4 s) : salut, danse, saut ----------
+const KEYS = [[0, 'salut'], [0.8, 'salut'], [1.2, 'danse1'], [1.6, 'danse2'], [2.0, 'danse1'], [2.4, 'danse2'], [2.9, 'saut'], [3.4, 'debout'], [4.0, 'salut']];
+function poseAt(t) {                                   // Catmull-Rom : pas d'a-coup entre les poses
+  const n = KEYS.length - 1; let q = 0; while (q < n - 1 && t > KEYS[q + 1][0]) q++;
+  const u = Math.min(1, Math.max(0, (t - KEYS[q][0]) / (KEYS[q + 1][0] - KEYS[q][0])));
+  const g = i => POSES[KEYS[Math.min(n, Math.max(0, i))][1]], P0 = g(q - 1), P1 = g(q), P2 = g(q + 1), P3 = g(q + 2), o = {};
+  for (const k in P1) o[k] = 0.5 * (2 * P1[k] + (-P0[k] + P2[k]) * u + (2 * P0[k] - 5 * P1[k] + 4 * P2[k] - P3[k]) * u * u + (-P0[k] + 3 * P1[k] - 3 * P2[k] + P3[k]) * u * u * u);
+  const w = Math.sin(t * Math.PI * 2 / 0.8);             // ondulation souple permanente (bras et dos)
+  o.avG += 0.18 * w; o.avD -= 0.18 * w; o.tete += 0.06 * Math.sin(t * Math.PI * 2 / 1.6); o.torse += 0.04 * w;
+  return o;
+}
+// ===== Scene 1 vue de dos : il est au bord d'un passage pieton en 3D, rue eteinte =====
+const VX = W / 2, VY = H * 0.36;                        // point de fuite
+function glow(path, col, w, k = 1, fill = false) {
+  ctx.globalCompositeOperation = 'lighter';
+  for (const [bl, al, c, lw] of [[26, 0.6, col, w * 2.6], [10, 0.9, col, w * 1.5], [0, 1, '#eef6ff', w * 0.5]]) {
+    ctx.filter = bl ? `blur(${bl * S}px)` : 'none'; ctx.globalAlpha = al * k; ctx.strokeStyle = c; ctx.fillStyle = c; ctx.lineWidth = lw;
+    ctx.beginPath(); path(); fill && !bl ? null : ctx.stroke();
+  }
+  ctx.filter = 'none'; ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+}
+const EV = +(P.get('ev') || 1);                         // evenement / mesure (1 a 5)
+let CAMZ = 0;
+// camera 3D generale : position C, cible T (permet de tourner autour de lui)
+let CAM = { C: [0, 6, -6], T: [0, 0, 3] }, CB = null;
+function camSetup() { const [cx, cy, cz] = CAM.C, [tx, ty, tz] = CAM.T; let f = [tx - cx, ty - cy, tz - cz]; const n = Math.hypot(...f); f = f.map(v => v / n);
+  let r = [f[1] * 0 - f[2] * 1, f[2] * 0 - f[0] * 0, f[0] * 1 - f[1] * 0]; const nr = Math.hypot(...r); r = r.map(v => v / nr);
+  const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]]; CB = { f, r, u }; }
+let FOC = 1400 * S;
+function P3w(x, h, z) { const d = [x - CAM.C[0], h - CAM.C[1], z - CAM.C[2]], xc = d[0] * CB.r[0] + d[1] * CB.r[1] + d[2] * CB.r[2],
+  yc = d[0] * CB.u[0] + d[1] * CB.u[1] + d[2] * CB.u[2], zc = Math.max(0.3, d[0] * CB.f[0] + d[1] * CB.f[1] + d[2] * CB.f[2]); return [W / 2 + FOC * xc / zc, H * 0.5 - FOC * yc / zc]; }
+const proj = (x, z) => P3w(x, 0, z);
+const sc_ = z => { const a = P3w(0, 0, z), b = P3w(0, 1, z); return Math.abs(a[1] - b[1]); };   // pixels par metre (verticalement) a cet endroit
+const DOVE = [[0.98,-0.06],[0.86,-0.2],[0.7,-0.2],[0.56,-0.1],[0.42,-0.42],[0.34,-0.78],[0.24,-1.02],[0.16,-0.78],[0.06,-0.9],[0.02,-0.66],[-0.1,-0.74],[-0.1,-0.5],[-0.24,-0.54],[-0.16,-0.3],[-0.12,-0.1],
+  [-0.42,0.0],[-0.78,-0.06],[-0.7,0.06],[-0.9,0.1],[-0.72,0.17],[-0.84,0.27],[-0.5,0.2],[-0.1,0.3],[0.34,0.24],[0.62,0.12],[0.82,0.0],[0.98,-0.02]];
+function dove(cx, cy, size, flip, rot) {                // colombe : un seul contour arrondi, ailes levees
+  const pts = DOVE.map(([x, y]) => { const X = x * flip, Y = y; return [cx + size * (X * Math.cos(rot) - Y * Math.sin(rot)), cy + size * (X * Math.sin(rot) + Y * Math.cos(rot))]; });
+  const path = () => { const n = pts.length; ctx.moveTo(...pts[0]);
+    for (let i = 0; i < n - 1; i++) { const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(n - 1, i + 2)];
+      ctx.bezierCurveTo(p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6, p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6, p2[0], p2[1]); } };
+  glow(path, '#cfe0ff', Math.max(2, size * 0.035), 1);
+  glow(() => { const e = [cx + size * 0.8 * flip, cy - size * 0.12]; ctx.arc(e[0], e[1], size * 0.025, 0, 7); }, '#cfe0ff', Math.max(1.5, size * 0.02), 0.9);   // oeil
+}
+function canette(cx, cy, h, rot, k = 1) {               // canette en neon (repere local : hauteur h, couchee si rot ~ pi/2)
+  const T = (x, y) => [cx + h * (x * Math.cos(rot) - y * Math.sin(rot)), cy + h * (x * Math.sin(rot) + y * Math.cos(rot))];
+  const P = pts => () => { ctx.moveTo(...T(...pts[0])); for (let i = 1; i < pts.length; i++) ctx.lineTo(...T(...pts[i])); };
+  const E = (x, y, rx, ry) => () => { for (let i = 0; i <= 40; i++) { const a = i / 40 * 6.283, p = T(x + rx * Math.cos(a), y + ry * Math.sin(a)); i ? ctx.lineTo(...p) : ctx.moveTo(...p); } };
+  const C = '#3fe8ff', w = Math.max(2, h * 0.035);
+  glow(P([[-0.28, -0.42], [-0.32, -0.3], [-0.32, 0.36], [-0.29, 0.44], [0.29, 0.44], [0.32, 0.36], [0.32, -0.3], [0.28, -0.42]]), C, w, k);   // corps
+  glow(E(0, -0.43, 0.28, 0.07), C, w, k); glow(E(0, -0.43, 0.22, 0.05), C, w * 0.7, k);                                                     // bord du dessus
+  glow(E(0.05, -0.44, 0.07, 0.025), C, w * 0.7, k); glow(E(0.11, -0.44, 0.03, 0.012), C, w * 0.6, k);                                         // languette
+  glow(P([[-0.25, -0.26], [-0.12, -0.25]]), C, w * 0.8, k); glow(P([[0.06, -0.25], [0.24, -0.28]]), C, w * 0.8, k);                         // creux du haut
+  glow(P([[-0.27, 0.32], [-0.18, 0.37]]), C, w * 0.8, k); glow(P([[0.02, 0.38], [0.1, 0.38]]), C, w * 0.8, k);                                // creux du bas
+  glow(E(0, 0.45, 0.27, 0.04), C, w * 0.7, k);
+}
+const DOVE_SOL = [[0.62,-0.62],[0.5,-0.72],[0.36,-0.66],[0.3,-0.48],[0.1,-0.36],[-0.3,-0.3],[-0.62,-0.18],[-0.88,-0.2],[-0.66,-0.06],[-0.34,0.02],[0.0,0.06],[0.3,0.0],[0.46,-0.18],[0.52,-0.4],[0.62,-0.5],[0.74,-0.56],[0.62,-0.62]];
+function doveSol(cx, cy, size, flip) {                  // colombe posee : corps rond, aile repliee, petites pattes
+  const pts = DOVE_SOL.map(([x, y]) => [cx + size * x * flip, cy + size * y]);
+  const path = () => { const n = pts.length; ctx.moveTo(...pts[0]);
+    for (let i = 0; i < n - 1; i++) { const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(n - 1, i + 2)];
+      ctx.bezierCurveTo(p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6, p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6, p2[0], p2[1]); } };
+  glow(path, '#cfe0ff', Math.max(2, size * 0.04), 0.9);
+  glow(() => { ctx.moveTo(cx + size * 0.32 * flip, cy - size * 0.3); ctx.quadraticCurveTo(cx - size * 0.05 * flip, cy - size * 0.12, cx - size * 0.45 * flip, cy - size * 0.1); }, '#cfe0ff', Math.max(1.5, size * 0.03), 0.8);  // aile repliee
+  glow(() => { ctx.moveTo(cx + size * 0.05 * flip, cy + size * 0.05); ctx.lineTo(cx + size * 0.08 * flip, cy + size * 0.2); ctx.moveTo(cx + size * 0.2 * flip, cy + size * 0.03); ctx.lineTo(cx + size * 0.22 * flip, cy + size * 0.2); }, '#cfe0ff', Math.max(1.5, size * 0.025), 0.8);  // pattes
+  glow(() => { ctx.arc(cx + size * 0.5 * flip, cy - size * 0.64, size * 0.025, 0, 7); }, '#cfe0ff', Math.max(1, size * 0.02), 0.9);
+}
+function lit(path, col, k) { glow(path, col, 4 * S, k); }
+function halo(x, y, r, col, a) { ctx.globalCompositeOperation = 'lighter'; ctx.filter = `blur(${r * 0.5}px)`; ctx.globalAlpha = a; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); ctx.filter = 'none'; ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; }
+function poly(pts) { return () => { ctx.moveTo(...pts[0]); pts.slice(1).forEach(p => ctx.lineTo(...p)); ctx.closePath(); }; }
+// ===== Il marche jusqu'au passage pieton ; son pied touche la 1re case -> PAUSE -> petit chargement -> la mesure commence =====
+const TRI = 0.4876;
+const T_TOUCH = 2.0, T_LOAD = T_TOUCH + 0.25, T_FILL = 1.0, T_MES = T_LOAD + T_FILL + 0.15, MES = 12 * TRI;
+const Z0 = 2.0, Z1 = 11.0, NB = 8, BW = (Z1 - Z0) / (2 * NB - 1);
+const T2_TOUCH = T_MES + MES, T2_LOAD = T2_TOUCH + 0.25, T2_MES = T2_LOAD + T_FILL + 0.15;   // mesure 2 : les colombes
+const CYCLE = 2 * 0.4876;                               // un pas par note : 2 pas par cycle
+const WOFF = Math.ceil(2 * 2.0 / CYCLE) / 2 * CYCLE - 2.0;   // le talon touche la 1re case pile au moment de la pause, puis chaque pas tombe sur une note
+function legAngles(ph) {
+  const th = 0.34 * Math.cos(2 * Math.PI * ph);
+  let k = ph < 0.18 ? 0.22 * Math.sin(Math.PI * ph / 0.18) : 0;
+  if (ph > 0.35) k = 1.3 * Math.pow(Math.sin(Math.PI * (ph - 0.35) / 0.65), 1.2);    // genoux bien plies
+  return [th, th - k];
+}
+const M = 1 / 503;                                       // unites du modele -> metres (1,75 m = 880 unites)
+const LT = 220 * M, LS = 200 * M, LTO = 250 * M, LNK = 50 * M, LA = 170 * M, LF = 150 * M, RH = 78 * M;
+const VSPEED = 2 * 0.45 * (LT + LS) / CYCLE;             // vitesse = longueur des pas : aucun glissement
+function manZ(t) {                                       // position de ses pieds (profondeur)
+  if (t < T_TOUCH) return Z0 + 0.15 - VSPEED * (T_TOUCH - t);
+  if (t < T_MES) return Z0 + 0.15;                       // pause pendant le chargement
+  const z1 = Z0 + 0.15 + VSPEED * (Math.min(t, T2_TOUCH) - T_MES);
+  if (t < T2_MES) return z1;                              // 2e pause : les colombes se chargent
+  return z1 + VSPEED * (t - T2_MES);
+}
+const moving = t => t < T_TOUCH || (t >= T_MES && t < T2_TOUCH) || t >= T2_MES;
+const COLC = '#cfe0ff';
+function glowP(path, col, w, k, fillA = 0) {
+  ctx.globalCompositeOperation = 'lighter';
+  if (fillA > 0) { ctx.globalAlpha = fillA; ctx.fillStyle = col; ctx.beginPath(); path(); ctx.fill(); ctx.filter = `blur(${16 * S}px)`; ctx.globalAlpha = fillA * 0.6; ctx.beginPath(); path(); ctx.fill(); ctx.filter = 'none'; }
+  for (const [bl, al, c, lw] of [[22, 0.6, col, w * 2.4], [8, 0.9, col, w * 1.4], [0, 1, '#ffffff', w * 0.5]]) { ctx.filter = bl ? `blur(${bl * S}px)` : 'none'; ctx.globalAlpha = al * k; ctx.strokeStyle = c; ctx.lineWidth = lw; ctx.beginPath(); path(); ctx.stroke(); }
+  ctx.filter = 'none'; ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+}
+function smooth(pts) { return () => { const n = pts.length; ctx.moveTo(...pts[0]); for (let i = 0; i < n - 1; i++) { const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(n - 1, i + 2)];
+  ctx.bezierCurveTo(p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6, p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6, p2[0], p2[1]); } ctx.closePath(); }; }
+// colombe en vol : un CORPS + DEUX AILES separees (plumes en eventail) qui tournent autour de l'epaule, comme un vrai battement
+const BODY = [[0.98,-0.06],[0.86,-0.2],[0.7,-0.2],[0.56,-0.12],[0.2,-0.14],[-0.12,-0.1],[-0.42,0.0],[-0.78,-0.06],[-0.7,0.06],[-0.9,0.1],[-0.72,0.17],[-0.84,0.27],[-0.5,0.2],[-0.1,0.3],[0.34,0.24],[0.62,0.12],[0.82,0.0]];
+function wingShape(len) {                                 // aile pointant vers +x depuis l'epaule : base LARGE (bien attachee au corps) + 7 plumes
+  const p = [[-0.08, -0.16], [0.18 * len, -0.16 * len], [0.55 * len, -0.12 * len], [1.0 * len, -0.03 * len]];
+  for (let i = 0; i < 7; i++) { const u = i / 6, x = (1.0 - 0.72 * u) * len, y = (0.02 + 0.3 * u) * len;
+    p.push([x, y]); p.push([x - 0.07 * len, y - 0.04 * len]); }
+  p.push([0.18 * len, 0.3 * len]); p.push([-0.06, 0.2]); return p;
+}
+const WING = wingShape(1.55), WING_FAR = wingShape(1.3);
+function rotPts(pts, ang, ox, oy) { const c = Math.cos(ang), s_ = Math.sin(ang); return pts.map(([x, y]) => [ox + x * c - y * s_, oy + x * s_ + y * c]); }
+// cycle de battement en 12 poses (d'apres la planche de reference) : [angle aile de devant, angle aile du fond, longueur, largeur]
+// angles a l'ecran en degres (0 = vers la droite, -90 = vers le haut) ; la colombe regarde vers la GAUCHE (tete a gauche)
+const KEYS12 = [
+  [-78, -108, 1.00, 1.0], [-70, -115, 1.00, 1.0], [-58, -125, 1.02, 0.95], [-32, -150, 1.08, 0.85], [-14, -165, 1.12, 0.8], [-3, -176, 1.15, 0.75],
+  [12, 168, 1.12, 0.8], [26, 156, 1.05, 0.9], [38, 146, 0.95, 1.0], [-20, -160, 0.72, 0.6], [-48, -130, 0.82, 0.75], [-70, -112, 0.95, 0.9]];
+function wingKey(phase) {                                 // interpolation douce (Catmull-Rom periodique) entre les 12 poses
+  const n = 12, u = phase * n, i = Math.floor(u) % n, f = u - Math.floor(u), g = k => KEYS12[((k % n) + n) % n];
+  const P0 = g(i - 1), P1 = g(i), P2 = g(i + 1), P3 = g(i + 2), unwrap = (a, ref) => { while (a - ref > 180) a -= 360; while (ref - a > 180) a += 360; return a; };
+  return P1.map((_, c) => { let p0 = P0[c], p1 = P1[c], p2 = P2[c], p3 = P3[c];
+    if (c < 2) { p0 = unwrap(p0, p1); p2 = unwrap(p2, p1); p3 = unwrap(p3, p2); }
+    return 0.5 * (2 * p1 + (-p0 + p2) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f + (-p0 + 3 * p1 - 3 * p2 + p3) * f * f * f); });
+}
+const BODY_L = BODY.map(([x, y]) => [-x * 0.9, y * 1.15]);           // corps dodu, tete a gauche
+function doveFlyDraw(cx, cy, size, flip, phase, alpha) {  // phase 0..1 ; la note tombe quand les ailes sont tout en bas (pose 9)
+  const [aN, aF, len, wid] = wingKey((phase + 8 / 12) % 1);
+  const tilt = 0.28;                                     // corps un peu redresse (tete vers le haut a gauche)
+  const T = ([x, y]) => [cx + size * x * flip, cy + size * y];
+  const body = rotPts(BODY_L, tilt, 0, 0);
+  const shN = rotPts([[-0.05, -0.12]], tilt, 0, 0)[0], shF = rotPts([[-0.32, -0.16]], tilt, 0, 0)[0];
+  const wing = (shape, deg, sh, l, w) => rotPts(shape.map(([x, y]) => [x * l, y * w]), deg * Math.PI / 180, sh[0], sh[1]);
+  glowP(smooth(wing(WING_FAR, aF, shF, len * 0.85, wid).map(T)), COLC, 3 * S, 0.65, alpha * 0.55);
+  glowP(smooth(body.map(T)), COLC, 4 * S, 1, alpha);
+  glowP(smooth(wing(WING, aN, shN, len, wid).map(T)), COLC, 4 * S, 1, alpha);
+  glowP(() => { const [ex, ey] = T(rotPts([[-0.78, -0.16]], tilt, 0, 0)[0]); ctx.arc(ex, ey, size * 0.025, 0, 7); }, COLC, 2 * S, 0.9);
+}
+const SOL = [[0.62,-0.62],[0.5,-0.72],[0.36,-0.66],[0.3,-0.48],[0.1,-0.36],[-0.3,-0.3],[-0.62,-0.18],[-0.88,-0.2],[-0.66,-0.06],[-0.34,0.02],[0.0,0.06],[0.3,0.0],[0.46,-0.18],[0.52,-0.4],[0.62,-0.5],[0.74,-0.56]];
+const doveSit = (cx, cy, size, flip) => smooth(SOL.map(([x, y]) => [cx + size * x * flip, cy + size * y]));
+
+
+// ======================= MESURE 3 : LA CANETTE =======================
+// ~3 s de marche sur le trottoir (sureleve) sans aucun son, camera derriere lui sur le cote (cote route).
+// Juste avant le coup de pied, la camera passe a la 1re personne : on voit son pied frapper la canette.
+// La canette s'envole puis rebondit 4 fois (grand rebond puis de plus en plus petit) : chaque impact = un triolet -> 4 impacts = 1 mesure.
+// A chaque nouvelle mesure, il retape dedans.
+const SW = 0.15;                                          // hauteur du trottoir
+const T_K1 = 3.2, D0 = 2 * TRI;                           // 1er coup de pied ; vol jusqu'au 1er impact
+const S0 = T_K1 + D0;                                     // debut de la mesure 3 (1er impact)
+const NMES = 2;                                           // mesures 3 et 4
+const KICKS = [...Array(NMES)].map((_, m) => T_K1 + m * MES);
+const PHK = 0.9;                                          // phase de la jambe droite au moment du coup de pied (pied qui part vers l'avant)
+const walkTc = t => t - T_K1 + PHK * CYCLE;
+const manZc = t => VSPEED * t;                            // il ne s'arrete jamais
+function legA(t) {                                        // jambe droite, avec le coup de pied autour de chaque frappe
+  const ph = (walkTc(t) / CYCLE) % 1; let [th, sh] = legAngles(ph); const k = th - sh;
+  let b = 0; for (const K of KICKS) b = Math.max(b, Math.exp(-(((t - K) / 0.2) ** 2)));
+  th += 0.45 * b; return [th, th - k * (1 - 0.8 * b)];
+}
+const legB = t => legAngles(((walkTc(t) / CYCLE) + 0.5) % 1);
+const drop = ([th, sh]) => LT * Math.cos(th) + LS * Math.cos(sh);
+const hipHc = t => Math.max(drop(legA(t)), drop(legB(t))) + 0.012;
+function footA(t) { const [th, sh] = legA(t); return [0.11, SW + hipHc(t) - drop([th, sh]), manZc(t) + LT * Math.sin(th) + LS * Math.sin(sh)]; }
+// trajectoire de la canette sur une mesure : arc du coup de pied puis 3 arcs de 3 triolets (hauteurs decroissantes), puis elle roule un peu
+const ARC_T = [D0, 3 * TRI, 3 * TRI, 3 * TRI], ARC_H = [1.5, 0.95, 0.55, 0.28], ARC_D = [0.34, 0.27, 0.2, 0.13], ROLL_D = 0.06, ROLL_T = TRI;
+const ARC_R = [2.5 * Math.PI, 2 * Math.PI, Math.PI, Math.PI];   // tours sur elle-meme (finit couchee)
+function canAt(t) {                                       // -> {x, h, z, rot, flash}
+  const za = footA(KICKS[0])[2], dist = VSPEED * MES;
+  if (t < KICKS[0]) return { x: 0.11, h: SW, z: za, rot: 0, flash: 0, lie: 0 };
+  let m = Math.min(NMES - 1, Math.floor((t - KICKS[0]) / MES)); const K = KICKS[m];
+  let z = za + m * dist, tt = t - K, rot = 0, flash = 0;
+  for (const S_ of [S0, S0 + 3 * TRI, S0 + 6 * TRI, S0 + 9 * TRI].map(x => x + m * MES)) flash = Math.max(flash, t >= S_ ? Math.exp(-(t - S_) / 0.25) : 0);
+  for (let j = 0; j < 4; j++) {
+    if (tt < ARC_T[j]) { const u = tt / ARC_T[j]; return { x: 0.11 + 0.05 * Math.sin(j + u), h: SW + 4 * ARC_H[j] * u * (1 - u), z: z + dist * ARC_D[j] * u, rot: rot + ARC_R[j] * u, flash, lie: 1 }; }
+    tt -= ARC_T[j]; z += dist * ARC_D[j]; rot += ARC_R[j];
+  }
+  const u = Math.min(1, tt / ROLL_T), e = 1 - (1 - u) * (1 - u);
+  return { x: 0.11 + 0.05 * Math.sin(4), h: SW, z: z + dist * ROLL_D * e, rot, flash, lie: 1 };
+}
+// camera : C, T sans troncature (decoupe propre des lignes derriere la camera)
+function P3c(x, h, z) { const d = [x - CAM.C[0], h - CAM.C[1], z - CAM.C[2]];
+  return [d[0] * CB.r[0] + d[1] * CB.r[1] + d[2] * CB.r[2], d[0] * CB.u[0] + d[1] * CB.u[1] + d[2] * CB.u[2], d[0] * CB.f[0] + d[1] * CB.f[1] + d[2] * CB.f[2]]; }
+const scr = ([x, y, z]) => [W / 2 + FOC * x / z, H * 0.5 - FOC * y / z];
+function seg(a, b) {                                      // ajoute un segment 3D au chemin courant (coupe au plan proche)
+  let A = P3c(...a), B = P3c(...b); const N = 0.25;
+  if (A[2] < N && B[2] < N) return; if (A[2] < N) [A, B] = [B, A];
+  if (B[2] < N) { const u = (A[2] - N) / (A[2] - B[2]); B = A.map((v, i) => v + (B[i] - v) * u); }
+  ctx.moveTo(...scr(A)); ctx.lineTo(...scr(B));
+}
+const smooth01 = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
+
+function drawAt(t) {
+  const zf = manZc(t);
+  // ---- camera ----
+  { const side = { C: [2.6, 2.4, zf - 4.4], T: [0.1, 0.75, zf + 1.8] };
+    const e2 = smooth01(T_K1 - 1.6, T_K1 - 0.7, t);
+    const phh = (walkTc(t) / CYCLE) % 1, bob = 0.045 * Math.cos(4 * Math.PI * phh);
+    const eye = [-0.05, SW + 1.62 + bob, zf - 0.3];         // un peu en arriere des hanches : on voit ses pieds partir devant
+    let foc = 0; for (const K of KICKS) foc = Math.max(foc, smooth01(K - 1.1, K - 0.6, t) * (1 - smooth01(K + 0.1, K + 0.7, t)));
+    let ch = 0, cz = 0; for (let i = -2; i <= 2; i++) { const c = canAt(t + i * 0.12); ch += c.h / 5; cz += c.z / 5; }   // regard lisse qui suit la canette
+    const follow = [0.08, SW + 0.35 + 0.4 * (ch - SW) + bob * 0.5, Math.max(cz, zf + 2.2) + 1.5];
+    const footT = [0.1, SW, zf + 1.3];
+    const tgt = follow.map((v, i) => v + (footT[i] - v) * foc);
+    const lerp = (a, b) => a.map((v, i) => v + (b[i] - v) * e2);
+    CAM = { C: lerp(side.C, eye), T: lerp(side.T, tgt) }; window.__fp = e2; FOC = 1400 * S * (1 - 0.42 * e2); /* objectif plus large en 1re personne */ camSetup(); }
+  clearBg();
+  // ---- decor : trottoir sureleve, bordure, route, facades ----
+  const z0 = Math.floor((zf - 8) / 1.5) * 1.5, z1 = zf + 30, XW = -1.4, XC = 1.6;
+  glow(() => { seg([XC, SW, z0], [XC, SW, z1]); }, '#8fa8ff', 3.5 * S, 0.8);                       // arete du trottoir
+  glow(() => { seg([XC, 0, z0], [XC, 0, z1]); for (let z = z0; z < z1; z += 1.5) seg([XC, 0, z], [XC, SW, z]); }, '#3b5bff', 2.5 * S, 0.5);   // face de la bordure
+  glow(() => { for (let z = z0; z < z1; z += 1.5) seg([XW, SW, z], [XC, SW, z]); seg([XW, SW, z0], [XW, SW, z1]); }, '#3b5bff', 1.6 * S, 0.3);   // dalles
+  glow(() => { for (let z = Math.floor(z0 / 4) * 4; z < z1; z += 4) seg([4.6, 0, z], [4.6, 0, z + 2]); }, '#3b5bff', 2 * S, 0.3);            // ligne de la route
+  glow(() => { for (let b = Math.floor(z0 / 7) * 7; b < z1; b += 7) {                                       // facades : vitrines + portes
+      seg([XW, SW, b], [XW, 3.4, b]); seg([XW, 3.4, b], [XW, 3.4, b + 7]);
+      seg([XW, 0.6, b + 0.8], [XW, 2.6, b + 0.8]); seg([XW, 2.6, b + 0.8], [XW, 2.6, b + 3.8]); seg([XW, 2.6, b + 3.8], [XW, 0.6, b + 3.8]); seg([XW, 0.6, b + 3.8], [XW, 0.6, b + 0.8]);
+      seg([XW, SW, b + 4.6], [XW, 2.3, b + 4.6]); seg([XW, 2.3, b + 4.6], [XW, 2.3, b + 5.8]); seg([XW, 2.3, b + 5.8], [XW, SW, b + 5.8]); } }, '#7a4dff', 2 * S, 0.35);
+  // ---- la canette ----
+  const c = canAt(t), cp = P3c(c.x, c.h, c.z);
+  if (cp[2] > 0.3) {
+    const hh = 0.17, lyr = Math.abs(Math.sin(c.rot)), mid = c.h + 0.5 * hh * (1 - lyr) + 0.034 * lyr;
+    const [px, py] = scr(P3c(c.x, mid, c.z)), size = sc_(c.z) * hh;
+    if (c.flash > 0.02) { const [gx, gy] = scr(P3c(c.x, SW, c.z)); halo(gx, gy, size * (0.8 + 1.5 * (1 - c.flash)), '#3fe8ff', 0.5 * c.flash); }
+    canette(px, py, size, c.rot, 1 + 0.8 * c.flash);
+  }
+  // ---- lui ----
+  const fp = window.__fp || 0, A = legA(t), B = legB(t), hipH = hipHc(t) + SW;
+  const [ax, ay] = P3w(0, SW, zf), k = 1.75 * Math.max(sc_(zf), Math.abs(P3w(1, SW, zf)[0] - ax)) / (880 * S);   // echelle : on prend le plus grand (vue plongeante)
+  const loc = ([x, y]) => [ax + (x - ax) / k, ay + (y - ay) / k];
+  const pt = (x, h, z) => loc(P3w(x, h, zf + z));
+  const crv = [];
+  const limb = (a0, j, e) => crv.push([a0[0], a0[1], 2 * j[0] - (a0[0] + e[0]) / 2, 2 * j[1] - (a0[1] + e[1]) / 2, e[0], e[1]]);
+  const leg = (side, [th, sh]) => { const hx = side * 0.11, hip = [hx, hipH, 0], kn = [hx, hipH - LT * Math.cos(th), LT * Math.sin(th)], ft = [hx, kn[1] - LS * Math.cos(sh), kn[2] + LS * Math.sin(sh)];
+    limb(pt(...hip), pt(...kn), pt(...ft)); };
+  leg(1, A); leg(-1, B);
+  let skl;
+  if (fp < 0.85) {                                         // en 1re personne on ne voit plus que ses jambes
+    const phw = (walkTc(t) / CYCLE) % 1, lean = 0.05, sh = [0, hipH + LTO * Math.cos(lean), LTO * Math.sin(lean)], mid = [0, hipH + LTO * 0.5, LTO * 0.5 * Math.sin(lean)];
+    limb(pt(0, hipH, 0), pt(...mid), pt(...sh));
+    const arm = (side, a) => { const s0 = [side * 0.2, sh[1] - 0.03, sh[2]], el = [side * 0.25, s0[1] - LA * Math.cos(a), s0[2] + LA * Math.sin(a)], hd = [side * 0.27, el[1] - LF * Math.cos(a + 0.12), el[2] + LF * Math.sin(a + 0.12)];
+      crv.push([...pt(...sh), ...pt(...s0), ...pt(...s0)]); limb(pt(...s0), pt(...el), pt(...hd)); };
+    const aA = -0.22 * Math.cos(2 * Math.PI * phw); arm(1, -aA); arm(-1, aA);
+    const tilt = -0.8, head = pt(0, sh[1] + LNK + RH * 1.05 * Math.cos(tilt), sh[2] - RH * 1.05 * Math.sin(tilt));
+    skl = { crv, head };
+  } else skl = { crv, head: [-9999, -9999] };
+  ctx.save(); ctx.translate(ax, ay); ctx.scale(k, k); ctx.translate(-ax, -ay);
+  ctx.strokeStyle = '#000'; ctx.lineWidth = LIMB; ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.beginPath(); for (const [x1, y1, cx, cy, x2, y2] of crv) { ctx.moveTo(x1, y1); ctx.quadraticCurveTo(cx, cy, x2, y2); } ctx.stroke();
+  if (fp < 0.85) { ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(skl.head[0], skl.head[1], L.tete * S, 0, 7); ctx.fill(); }
+  drawNeon(skl, 1); drawNeon(skl, 0.7); ctx.restore();
+  // la canette passe devant ses jambes quand elle est plus pres de la camera (rare) : on la redessine par-dessus si elle est devant
+  if (cp[2] > 0.3 && cp[2] < P3c(0, SW, zf)[2] - 0.2) { const hh = 0.17, lyr = Math.abs(Math.sin(c.rot)), mid = c.h + 0.5 * hh * (1 - lyr) + 0.034 * lyr; const [px, py] = scr(P3c(c.x, mid, c.z)); canette(px, py, sc_(c.z) * hh, c.rot, 1 + 0.8 * c.flash); }
+}
+window.END = S0 + NMES * MES + 1.0;
+window.TIMES = { S0, MES, TRI, NMES };
+window.renderAt = t => { drawAt(t); return cv.toDataURL('image/jpeg', 0.94); };
+window.READY = true;
+if (!P.has('capture')) { const st = performance.now(); (function loop() { drawAt((performance.now() - st) / 1000); requestAnimationFrame(loop); })(); }
+</script></body></html>
