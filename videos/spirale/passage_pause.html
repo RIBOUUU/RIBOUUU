@@ -150,7 +150,8 @@ function poly(pts) { return () => { ctx.moveTo(...pts[0]); pts.slice(1).forEach(
 const TRI = 0.4876;
 const T_TOUCH = 2.0, T_LOAD = T_TOUCH + 0.25, T_FILL = 1.0, T_MES = T_LOAD + T_FILL + 0.15, MES = 12 * TRI;
 const Z0 = 2.0, Z1 = 11.0, NB = 8, BW = (Z1 - Z0) / (2 * NB - 1);
-const CYCLE = 1.25, WOFF = 0.5;                         // meme marche que celle reglee de profil
+const CYCLE = 2 * 0.4876;                               // un pas par note : 2 pas par cycle
+const WOFF = Math.ceil(2 * 2.0 / CYCLE) / 2 * CYCLE - 2.0;   // le talon touche la 1re case pile au moment de la pause, puis chaque pas tombe sur une note
 function legAngles(ph) {
   const th = 0.34 * Math.cos(2 * Math.PI * ph);
   let k = ph < 0.18 ? 0.22 * Math.sin(Math.PI * ph / 0.18) : 0;
@@ -210,7 +211,7 @@ function drawAt(t) {
   const arm = (side, a) => { const s0 = [side * 0.2, sh[1] - 0.03, sh[2]], el = [side * 0.25, s0[1] - LA * Math.cos(a), s0[2] + LA * Math.sin(a)], hd = [side * 0.27, el[1] - LF * Math.cos(a + 0.12), el[2] + LF * Math.sin(a + 0.12)];
     crv.push([...pt(...sh), ...pt(...s0), ...pt(...s0)]); limb(pt(...s0), pt(...el), pt(...hd)); };
   const aA = -0.22 * Math.cos(2 * Math.PI * phw); arm(1, -aA); arm(-1, aA);  // bras oppose a la jambe du meme cote
-  const tilt = -0.45, head = pt(0, sh[1] + LNK + RH * 1.05 * Math.cos(tilt), sh[2] - RH * 1.05 * Math.sin(tilt));
+  const tilt = -0.8, head = pt(0, sh[1] + LNK + RH * 1.05 * Math.cos(tilt), sh[2] - RH * 1.05 * Math.sin(tilt));
   const skl = { crv, head };
   ctx.save(); ctx.translate(ax, ay); ctx.scale(k, k); ctx.translate(-ax, -ay);
   ctx.strokeStyle = '#000'; ctx.fillStyle = '#000'; ctx.lineWidth = LIMB; ctx.lineCap = ctx.lineJoin = 'round';
