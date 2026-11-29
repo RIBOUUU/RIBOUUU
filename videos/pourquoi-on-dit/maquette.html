@@ -17,7 +17,7 @@
   #f1 { background: radial-gradient(ellipse 80% 55% at 50% 42%, #2b2350 0%, #120f22 55%, #07060d 100%); }
   #f1 .spot { position: absolute; width: 900px; height: 900px; left: 90px; top: 330px; border-radius: 50%;
               background: radial-gradient(circle, rgba(255,210,63,.20) 0%, rgba(255,210,63,0) 65%); }
-  #f1 .rabbit { position: absolute; left: 50%; top: 360px; transform: translateX(-50%); width: 470px; filter: drop-shadow(0 30px 50px rgba(0,0,0,.6)); }
+  #f1 .rabbit { position: absolute; left: 50%; top: 340px; transform: translateX(-50%); width: 470px; filter: drop-shadow(0 30px 50px rgba(0,0,0,.6)); }
   #f1 .q1 { position: absolute; top: 950px; width: 100%; text-align: center; font-weight: 800; font-size: 92px; letter-spacing: 2px; color: #e9e6ff; }
   #f1 .q2 { position: absolute; top: 1050px; width: 100%; text-align: center; font-weight: 900; font-size: 230px; letter-spacing: -4px; line-height: 1;
             color: #ffd23f; text-shadow: 0 14px 0 #b8860b, 0 30px 60px rgba(0,0,0,.6); }
@@ -56,23 +56,47 @@
   <div class="spot"></div>
   <div class="bar"><i style="width:6%"></i></div>
   <div class="tag">POURQUOI ON DIT…</div>
-  <svg class="rabbit" viewBox="0 0 400 420">
-    <defs><linearGradient id="fur" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cfc8ee"/></linearGradient></defs>
-    <g fill="url(#fur)">
-      <ellipse cx="165" cy="95" rx="30" ry="95" transform="rotate(-14 165 95)"/>
-      <ellipse cx="238" cy="92" rx="30" ry="95" transform="rotate(12 238 92)"/>
-      <ellipse cx="200" cy="330" rx="125" ry="95"/>
-      <circle cx="200" cy="220" r="88"/>
-      <circle cx="318" cy="352" r="30"/>
+  <svg class="rabbit" viewBox="0 0 400 470">
+    <defs>
+      <linearGradient id="fur" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#ddd7f5"/></linearGradient>
+      <linearGradient id="fur2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9e4fb"/><stop offset="1" stop-color="#bdb4e6"/></linearGradient>
+      <radialGradient id="belly" cx=".5" cy=".4" r=".6"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
+    </defs>
+    <ellipse cx="200" cy="456" rx="150" ry="12" fill="#000" opacity=".35"/>
+    <!-- oreilles -->
+    <path d="M152 150 C118 92 116 22 148 10 C178 0 192 70 184 150 Z" fill="url(#fur)"/>
+    <path d="M216 150 C208 70 222 0 252 10 C284 22 282 92 248 150 Z" fill="url(#fur)"/>
+    <path d="M158 140 C136 96 134 40 150 30 C166 24 174 80 172 140 Z" fill="#ffb3c7"/>
+    <path d="M228 140 C226 80 234 24 250 30 C266 40 264 96 242 140 Z" fill="#ffb3c7"/>
+    <!-- cuisses (pattes arrière repliées) -->
+    <ellipse cx="122" cy="388" rx="62" ry="58" fill="url(#fur2)"/>
+    <ellipse cx="278" cy="388" rx="62" ry="58" fill="url(#fur2)"/>
+    <!-- corps en poire -->
+    <path d="M200 238 C138 238 108 312 112 372 C116 428 156 448 200 448 C244 448 284 428 288 372 C292 312 262 238 200 238 Z" fill="url(#fur)"/>
+    <ellipse cx="200" cy="362" rx="58" ry="70" fill="url(#belly)"/>
+    <!-- grands pieds -->
+    <ellipse cx="128" cy="442" rx="46" ry="17" fill="url(#fur2)"/>
+    <ellipse cx="272" cy="442" rx="46" ry="17" fill="url(#fur2)"/>
+    <g fill="#ffc2d3"><circle cx="104" cy="441" r="5"/><circle cx="116" cy="436" r="4"/><circle cx="296" cy="441" r="5"/><circle cx="284" cy="436" r="4"/></g>
+    <!-- pattes avant -->
+    <ellipse cx="176" cy="428" rx="20" ry="16" fill="#ffffff"/>
+    <ellipse cx="224" cy="428" rx="20" ry="16" fill="#ffffff"/>
+    <path d="M170 438 v-8 M178 439 v-8 M218 438 v-8 M226 439 v-8" stroke="#c9c1ea" stroke-width="2.5" stroke-linecap="round"/>
+    <!-- tête avec joues -->
+    <circle cx="146" cy="214" r="44" fill="url(#fur)"/>
+    <circle cx="254" cy="214" r="44" fill="url(#fur)"/>
+    <ellipse cx="200" cy="190" rx="92" ry="76" fill="url(#fur)"/>
+    <!-- visage -->
+    <ellipse cx="146" cy="226" rx="20" ry="11" fill="#ff9ab8" opacity=".45"/>
+    <ellipse cx="254" cy="226" rx="20" ry="11" fill="#ff9ab8" opacity=".45"/>
+    <ellipse cx="164" cy="196" rx="14" ry="17" fill="#141019"/><ellipse cx="236" cy="196" rx="14" ry="17" fill="#141019"/>
+    <circle cx="169" cy="189" r="5.5" fill="#fff"/><circle cx="241" cy="189" r="5.5" fill="#fff"/>
+    <circle cx="160" cy="203" r="2.5" fill="#fff" opacity=".8"/><circle cx="232" cy="203" r="2.5" fill="#fff" opacity=".8"/>
+    <path d="M190 218 Q200 212 210 218 Q206 228 200 230 Q194 228 190 218 Z" fill="#ff8fab"/>
+    <path d="M200 230 Q200 240 189 242 M200 230 Q200 240 211 242" stroke="#141019" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+    <g stroke="#b5acd9" stroke-width="2.5" stroke-linecap="round">
+      <path d="M176 228 L132 222 M176 234 L134 238"/><path d="M224 228 L268 222 M224 234 L266 238"/>
     </g>
-    <g fill="#ffb3c7" opacity=".9">
-      <ellipse cx="165" cy="100" rx="13" ry="70" transform="rotate(-14 165 100)"/>
-      <ellipse cx="238" cy="97" rx="13" ry="70" transform="rotate(12 238 97)"/>
-    </g>
-    <circle cx="170" cy="215" r="13" fill="#141019"/><circle cx="230" cy="215" r="13" fill="#141019"/>
-    <circle cx="174" cy="210" r="4" fill="#fff"/><circle cx="234" cy="210" r="4" fill="#fff"/>
-    <ellipse cx="200" cy="246" rx="11" ry="8" fill="#ff8fab"/>
-    <path d="M200 254 Q200 266 188 268 M200 254 Q200 266 212 268" stroke="#141019" stroke-width="4" fill="none" stroke-linecap="round"/>
   </svg>
   <div class="q1">POSER UN</div>
   <div class="q2">LAPIN&nbsp;?</div>
