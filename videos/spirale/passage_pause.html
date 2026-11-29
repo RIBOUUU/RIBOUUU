@@ -187,7 +187,8 @@ function drawAt(t) {
   const f = 1400 * S, P3 = (x, h, z) => { const zz = Math.max(0.5, z - CAMZ); return [W / 2 + x * f / zz, H * 0.18 + (6 - h) * f / zz]; };
   const k = 1.75 * sc_(zf) / (880 * S), [ax, ay] = P3(0, 0, zf);
   const loc = ([x, y]) => [ax + (x - ax) / k, ay + (y - ay) / k];          // ecran -> repere du modele (epaisseur du neon constante)
-  const pt = (x, h, z) => loc(P3(x, h, zf + z));
+  const YAW = 0.55, cy_ = Math.cos(YAW), sy_ = Math.sin(YAW);        // on le voit de 3/4 dos : les genoux qui se plient se voient
+  const pt = (x, h, z) => loc(P3(x * cy_ + z * sy_, h, zf - x * sy_ + z * cy_));
   const crv = [];
   const limb = (a0, j, e) => crv.push([a0[0], a0[1], 2 * j[0] - (a0[0] + e[0]) / 2, 2 * j[1] - (a0[1] + e[1]) / 2, e[0], e[1]]);
   const leg = (side, [th, sh]) => { const hx = side * 0.11, hip = [hx, hipH, 0], kn = [hx, hipH - LT * Math.cos(th), LT * Math.sin(th)], ft = [hx, kn[1] - LS * Math.cos(sh), kn[2] + LS * Math.sin(sh)];
