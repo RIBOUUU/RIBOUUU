@@ -11,7 +11,7 @@ const ctx = cv.getContext('2d');
 const S = W / 1080;                                   // echelle
 const COL = P.get('c') || '#3b5bff';                  // couleur du neon
 // silhouette = traits tres epais (membres) ; on garde seulement le bord : trait large - trait plus fin
-const LIMB = 96 * S, TUBE = 11 * S;
+const LIMB = 96 * S, TUBE0 = 11 * S; let TUBE = TUBE0;
 // longueurs des os (px a 1080 de large)
 const L = { torse: 250, cou: 50, bras: 170, avbras: 150, cuisse: 220, tibia: 200, tete: 78 };
 // pose = angle de chaque os a l'ecran (0 = vers le bas, +pi/2 = vers la droite, -pi/2 = vers la gauche, pi = vers le haut)
@@ -235,13 +235,15 @@ const PHK = 0.9;                                          // phase de la jambe d
 // Pendant que la canette rebondit, la petite fille (plus loin sur le trottoir) lache son ballon et tombe a genoux, triste.
 // Le ballon derive vers lui ; il l'attrape, marche jusqu'a elle et le lui rend ; elle se releve -> SEULEMENT LA le ballon
 // se charge (se remplit) puis clignote sur chaque note de la mesure 5 (avec la melodie qui entre).
-const T_LOSE = 5.0, T_CATCH = 17.2, T_STOP = 19.6, T_GIVE = T_STOP + 0.2, T_TAKE = T_GIVE + 0.8, T_UP = T_TAKE + 0.8;
+// INTRO : gros plan sur la petite fille qui perd son ballon et tombe a genoux (temps negatifs), puis on retrouve lui qui marche
+const INTRO = 3.6;
+const T_LOSE = 1.0 - INTRO, T_CATCH = 17.2, T_STOP = 19.6, T_GIVE = T_STOP + 0.2, T_TAKE = T_GIVE + 0.8, T_UP = T_TAKE + 0.8;
 const T_LOAD5 = T_UP, T_M5 = T_LOAD5 + 1.15;
 const effT = t => { const a = T_STOP - 0.4; if (t < a) return t; const tau = Math.min(0.8, t - a); return a + tau - tau * tau / 1.6; };   // il ralentit puis s'arrete devant elle
 const STOPB = t => smooth01(T_STOP - 0.3, T_STOP + 0.4, t);
 const walkTc = t => effT(t) - T_K1 + PHK * CYCLE;
 const manZc = t => VSPEED * effT(t);
-const GX = -0.75, GZ = VSPEED * T_STOP + 0.7, GH = 1.08;     // la petite fille : sur le trottoir cote facades, devant l'endroit ou il s'arrete
+const GX = -0.75, GZ = VSPEED * T_STOP + 0.7, GH = 1.15;     // la petite fille : sur le trottoir cote facades, devant l'endroit ou il s'arrete
 function legA(t) {                                        // jambe droite, avec le coup de pied autour de chaque frappe
   const ph = (walkTc(t) / CYCLE) % 1; let [th, sh] = legAngles(ph); const k = th - sh;
   let b = 0; for (const K of KICKS) b = Math.max(b, Math.exp(-(((t - K) / 0.2) ** 2)));
@@ -290,7 +292,7 @@ const GP = {
   debout: { torse: Math.PI, brasG: -0.35, avG: -0.6, brasD: 2.65, avD: 2.95, cuisseG: -0.08, tibiaG: -0.04, cuisseD: 0.08, tibiaD: 0.04, tete: 0.2, queue: 0.3 },
 };
 function girlPose(t) {
-  const K = [[0, 'tenir'], [T_LOSE, 'tenir'], [T_LOSE + 0.35, 'perdu'], [T_LOSE + 1.4, 'perdu'], [T_LOSE + 2.4, 'genoux'], [T_GIVE + 0.2, 'genoux'], [T_TAKE, 'prendre'], [T_UP, 'debout']];
+  const K = [[-99, 'tenir'], [T_LOSE, 'tenir'], [T_LOSE + 0.35, 'perdu'], [T_LOSE + 1.4, 'perdu'], [T_LOSE + 2.4, 'genoux'], [T_GIVE + 0.2, 'genoux'], [T_TAKE, 'prendre'], [T_UP, 'debout']];
   let q = 0; while (q < K.length - 2 && t > K[q + 1][0]) q++;
   const u = ease(Math.min(1, Math.max(0, (t - K[q][0]) / Math.max(1e-6, K[q + 1][0] - K[q][0]))));
   const p = lerpPose(GP[K[q][1]], GP[K[q + 1][1]], u);
@@ -355,7 +357,8 @@ function drawBalloon(t, stringFrom) {
   return { bx, by };
 }
 
-function drawAt(t) {
+function drawAt(t0) {
+  const t = t0 - INTRO;                                     // temps de l'histoire (negatif pendant le gros plan)
   ctx.setTransform(-1, 0, 0, 1, W, 0);                    // image en miroir : il avance vers la DROITE
   const zf = manZc(t);
   // ---- camera ----
@@ -372,7 +375,11 @@ function drawAt(t) {
     const bp = balloonW(t), girlT = [GX * 0.7, SW + 0.75 + 0.25 * smooth01(T_TAKE, T_UP + 0.6, t), GZ];
     tgt = tgt.map((v, i) => v + (bp[i] - v) * bw); tgt = tgt.map((v, i) => v + (girlT[i] - v) * gw);
     const lerp = (a, b) => a.map((v, i) => v + (b[i] - v) * e2);
-    CAM = { C: lerp(side.C, eye), T: lerp(side.T, tgt) }; window.__fp = e2; FOC = 1400 * S * (1 - 0.42 * e2); /* objectif plus large en 1re personne */ camSetup(); }
+    CAM = { C: lerp(side.C, eye), T: lerp(side.T, tgt) }; window.__fp = e2; FOC = 1400 * S * (1 - 0.42 * e2); /* objectif plus large en 1re personne */
+    if (t < 0) {                                              // gros plan de cote sur elle ; la camera suit un peu le ballon qui s'envole
+      const by = Math.min(balloonW(t)[1], SW + 3.2), up = smooth01(T_LOSE, T_LOSE + 1.5, t);
+      CAM = { C: [GX + 2.3, SW + 0.95 + 0.3 * up, GZ - 1.5 - 0.15 * (t + INTRO)], T: [GX, SW + 0.62 + 0.45 * up * (by - SW - 1.2), GZ] }; window.__fp = 0; FOC = 1400 * S; }
+    camSetup(); }
   clearBg();
   // ---- decor : trottoir sureleve, bordure, route, facades ----
   const z0 = Math.floor((zf - 8) / 1.5) * 1.5, z1 = zf + 30, XW = -1.4, XC = 1.6;
@@ -398,12 +405,14 @@ function drawAt(t) {
     ctx.save(); ctx.translate(g.ax, g.ay); ctx.scale(g.k, g.k); ctx.translate(-g.ax, -g.ay);
     ctx.strokeStyle = '#000'; ctx.lineWidth = LIMB; ctx.lineCap = ctx.lineJoin = 'round';
     ctx.beginPath(); for (const [x1, y1, cx, cy, x2, y2] of g.sk.crv) { ctx.moveTo(x1, y1); ctx.quadraticCurveTo(cx, cy, x2, y2); } ctx.stroke();
-    drawNeon(g.sk, 1, '#ff4fb8', '#ffb3e0'); drawNeon(g.sk, 0.7, '#ff4fb8', '#ffb3e0'); ctx.restore();
+    TUBE = TUBE0 * Math.min(3.4, Math.max(1, 0.55 / g.k));   // de loin : tube plus epais pour que le neon reste net et continu
+    drawNeon(g.sk, 1, '#ff4fb8', '#ffb3e0'); drawNeon(g.sk, 0.7, '#ff4fb8', '#ffb3e0'); TUBE = TUBE0; ctx.restore();
   }
   // ---- le ballon : la ficelle part de la main de celui qui le tient ----
   const holder = t < T_LOSE ? g.hand : (t >= T_CATCH && t < T_TAKE + 0.2) ? P3w(...handW(t)) : t >= T_TAKE + 0.2 ? g.hand : null;
   if (P3c(...balloonW(t))[2] > 0.3) drawBalloon(t, holder);
   // ---- lui ----
+  if (t < 0) return;
   const fp = window.__fp || 0, A = legA(t), B = legB(t), hipH = hipHc(t) + SW;
   const [ax, ay] = P3w(0, SW, zf), k = 1.75 * Math.max(sc_(zf), Math.abs(P3w(1, SW, zf)[0] - ax)) / (880 * S);   // echelle : on prend le plus grand (vue plongeante)
   const loc = ([x, y]) => [ax + (x - ax) / k, ay + (y - ay) / k];
@@ -445,7 +454,7 @@ function drawAt(t) {
   // la canette passe devant ses jambes quand elle est plus pres de la camera (rare) : on la redessine par-dessus si elle est devant
   if (cp[2] > 0.3 && cp[2] < P3c(0, SW, zf)[2] - 0.2) { const hh = 0.17, lyr = Math.abs(Math.sin(c.rot)), mid = c.h + 0.5 * hh * (1 - lyr) + 0.034 * lyr; const [px, py] = scr(P3c(c.x, mid, c.z)); canette(px, py, sc_(c.z) * hh, c.rot, 1 + 0.8 * c.flash); }
 }
-window.END = T_M5 + MES + 1.6;
+window.END = INTRO + T_M5 + MES + 1.6;
 window.TIMES = { S0, MES, TRI, NMES, T_M5 };
 window.renderAt = t => { drawAt(t); return cv.toDataURL('image/jpeg', 0.94); };
 window.READY = true;

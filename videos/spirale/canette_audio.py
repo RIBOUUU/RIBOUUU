@@ -3,8 +3,9 @@ Mesure 3 (la-do#-mi x2, la-re-fa# x2) puis mesure 4 (canette), puis mesure 5 ave
 Usage : python3 canette_audio.py sortie.wav"""
 import sys, wave, numpy as np, librosa
 SR = 48000; TRI = 0.4876; MES = 12 * TRI
-T_K1 = 3.2; S0 = T_K1; NMES = 2; GAP = 4 * TRI   # GAP : silence entre deux mesures
-T_M5 = 19.6 + 0.2 + 0.8 + 0.8 + 1.15               # mesure 5 : quand la petite fille s'est relevee et que le ballon s'est charge (canette.html)
+INTRO = 3.6                                        # gros plan silencieux sur la petite fille au debut
+T_K1 = INTRO + 3.2; S0 = T_K1; NMES = 2; GAP = 4 * TRI   # GAP : silence entre deux mesures
+T_M5 = INTRO + 19.6 + 0.2 + 0.8 + 0.8 + 1.15               # mesure 5 : quand la petite fille s'est relevee et que le ballon s'est charge (canette.html)
 STARTS = [S0, S0 + MES + GAP, T_M5]; END = T_M5 + MES + 1.6
 M = {3: [["A3", "C#4", "E4"]] * 2 + [["A3", "D4", "F#4"]] * 2,
      4: [["G#3", "C4", "F#4"], ["G#3", "C#4", "E4"], ["G#3", "C#4", "D#4"], ["F#3", "C4", "D#4"]],
