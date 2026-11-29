@@ -35,7 +35,7 @@ function setup() {
   SC = TIMINGS.map((r, i) => [i === 0 ? 0 : r[0] - 0.2, i < TIMINGS.length - 1 ? TIMINGS[i + 1][0] - 0.2 : TOTAL + 0.5]);
   CAP = buildCap();
   if (WORDS) {
-    const find = (pi, re, n = 0) => { const m = WORDS[pi].filter(w => re.test(w.w)); return m[n] ? m[n].s : undefined; };
+    const find = (pi, re, n = 0) => { re = new RegExp(re.source, 'i'); const m = WORDS[pi].filter(w => re.test(w.w)); return m[n] ? m[n].s : undefined; };
     Object.assign(KEY, {
       poser: find(0, /^poser/), lapin1: find(0, /^lapin/), girafe: find(0, /^girafe/),
       parce: find(1, /^Parce/), vite: find(1, /^vite/), faux1: find(1, /^Faux/), cause: find(1, /^cause/), chasseurs: find(1, /^chasseurs/), faux2: find(1, /^Faux/, 1),
@@ -181,10 +181,10 @@ function captions(t) {
   const pop = eBack(prog(t, g.s, g.s + .16)), gi = CAP.indexOf(g), tilt = (gi % 2 ? 1 : -1) * .025;
   at(540, 1470, lerp(.6, 1, pop), tilt, () => {
     g.words.forEach((w, i) => {
-      const cur = t >= w.s && t < w.e + .05, col = cur ? '#ffd23f' : (HILITE.test(w.w) ? '#ffe68a' : '#ffffff');
+      const cur = t >= w.s && t < w.e + .05, emph = /[A-ZÀ-Ý]{2}/.test(w.w), col = emph ? '#ffd23f' : cur ? '#ffd23f' : (HILITE.test(w.w) ? '#ffe68a' : '#ffffff');
       const xx = x + widths[i] / 2;
       const kc = cur ? eBack(prog(t, w.s, w.s + .12)) : 0;
-      at(xx, -kc * 8, cur ? lerp(1, 1.07, kc) : 1, 0, () => txt(w.w, 0, 0, SZ, col, { align: 'center', stroke: 14, strokeCol: 'rgba(0,0,0,.9)', shY: 7 }));
+      at(xx, -kc * 8, cur ? lerp(1, emph ? 1.16 : 1.07, kc) : 1, emph && cur ? -.04 : 0, () => txt(w.w, 0, 0, SZ, col, { align: 'center', stroke: 14, strokeCol: 'rgba(0,0,0,.9)', shY: 7 }));
       x += widths[i] + GAP;
     });
   });
@@ -341,7 +341,8 @@ function events() {
 // zoom « punch » au début de chaque sous-titre et sur les impacts
 function punchAt(t) {
   let p = 0;
-  for (const c of CAP) { const k = (t - c.s) / .22; if (k >= 0 && k < 1) p = Math.max(p, .03 * (1 - k) * (1 - k)); }
+  for (const c of CAP) { const k = (t - c.s) / .22; if (k >= 0 && k < 1) p = Math.max(p, .03 * (1 - k) * (1 - k));
+    for (const w of c.words) if (/[A-ZÀ-Ý]{2}/.test(w.w)) { const q = (t - w.s) / .25; if (q >= 0 && q < 1) p = Math.max(p, .05 * (1 - q) * (1 - q)); } }
   for (const e of EVENTS) if (e.k === 'impact' || e.k === 'stamp') { const k = (t - e.t) / .3; if (k >= 0 && k < 1) p = Math.max(p, .07 * (1 - k) * (1 - k)); }
   return p;
 }
