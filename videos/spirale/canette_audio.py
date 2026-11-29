@@ -1,9 +1,9 @@
-"""Son de la scene canette : ~3 s de silence, puis chaque impact de la canette joue un triolet de la main droite.
-Mesure 3 (la-do#-mi x2, la-re-fa# x2) puis mesure 4. Le coup de pied a lieu 2 triolets avant le 1er impact.
+"""Son de la scene canette : ~3 s de silence, puis chaque rebond de la canette joue une note de la main droite.
+Mesure 3 (la-do#-mi x2, la-re-fa# x2) puis mesure 4. Le coup de pied joue la 1re note, puis chaque rebond joue la note suivante.
 Usage : python3 canette_audio.py sortie.wav"""
 import sys, wave, numpy as np, librosa
 SR = 48000; TRI = 0.4876; MES = 12 * TRI
-T_K1 = 3.2; S0 = T_K1 + 2 * TRI; NMES = 2; END = S0 + NMES * MES + 1.0
+T_K1 = 3.2; S0 = T_K1; NMES = 2; END = S0 + NMES * MES + 1.0
 M = {3: [["A3", "C#4", "E4"]] * 2 + [["A3", "D4", "F#4"]] * 2,
      4: [["G#3", "C4", "F#4"], ["G#3", "C#4", "E4"], ["G#3", "C#4", "D#4"], ["F#3", "C4", "D#4"]]}
 def piano(f, d=3.0, v=1.0):

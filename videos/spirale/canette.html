@@ -224,8 +224,8 @@ const doveSit = (cx, cy, size, flip) => smooth(SOL.map(([x, y]) => [cx + size * 
 // La canette s'envole puis rebondit 4 fois (grand rebond puis de plus en plus petit) : chaque impact = un triolet -> 4 impacts = 1 mesure.
 // A chaque nouvelle mesure, il retape dedans.
 const SW = 0.15;                                          // hauteur du trottoir
-const T_K1 = 3.2, D0 = 2 * TRI;                           // 1er coup de pied ; vol jusqu'au 1er impact
-const S0 = T_K1 + D0;                                     // debut de la mesure 3 (1er impact)
+const T_K1 = 3.2;                           // 1er coup de pied ; vol jusqu'au 1er impact
+const S0 = T_K1;                                        // le coup de pied joue la 1re note                                     // debut de la mesure 3 (1er impact)
 const NMES = 2;                                           // mesures 3 et 4
 const KICKS = [...Array(NMES)].map((_, m) => T_K1 + m * MES);
 const PHK = 0.9;                                          // phase de la jambe droite au moment du coup de pied (pied qui part vers l'avant)
@@ -240,21 +240,23 @@ const legB = t => legAngles(((walkTc(t) / CYCLE) + 0.5) % 1);
 const drop = ([th, sh]) => LT * Math.cos(th) + LS * Math.cos(sh);
 const hipHc = t => Math.max(drop(legA(t)), drop(legB(t))) + 0.012;
 function footA(t) { const [th, sh] = legA(t); return [0.11, SW + hipHc(t) - drop([th, sh]), manZc(t) + LT * Math.sin(th) + LS * Math.sin(sh)]; }
-// trajectoire de la canette sur une mesure : arc du coup de pied puis 3 arcs de 3 triolets (hauteurs decroissantes), puis elle roule un peu
-const ARC_T = [D0, 3 * TRI, 3 * TRI, 3 * TRI], ARC_H = [1.5, 0.95, 0.55, 0.28], ARC_D = [0.34, 0.27, 0.2, 0.13], ROLL_D = 0.06, ROLL_T = TRI;
-const ARC_R = [2.5 * Math.PI, 2 * Math.PI, Math.PI, Math.PI];   // tours sur elle-meme (finit couchee)
+// trajectoire de la canette sur une mesure : le coup de pied = 1re note, puis elle rebondit sur CHAQUE note suivante
+// (11 rebonds, du plus grand au plus petit), et elle roule un peu jusqu'au prochain coup de pied (1re note de la mesure suivante)
+const NB_ARC = 11, ARC_H = [...Array(NB_ARC)].map((_, j) => 0.95 * Math.pow(0.78, j));
+const ARC_D = (() => { const w = ARC_H.map(h => Math.sqrt(h)), s_ = w.reduce((a, b) => a + b, 0); return w.map(x => 0.95 * x / s_); })(), ROLL_D = 0.05;
 function canAt(t) {                                       // -> {x, h, z, rot, flash}
   const za = footA(KICKS[0])[2], dist = VSPEED * MES;
-  if (t < KICKS[0]) return { x: 0.11, h: SW, z: za, rot: 0, flash: 0, lie: 0 };
-  let m = Math.min(NMES - 1, Math.floor((t - KICKS[0]) / MES)); const K = KICKS[m];
-  let z = za + m * dist, tt = t - K, rot = 0, flash = 0;
-  for (const S_ of [S0, S0 + 3 * TRI, S0 + 6 * TRI, S0 + 9 * TRI].map(x => x + m * MES)) flash = Math.max(flash, t >= S_ ? Math.exp(-(t - S_) / 0.25) : 0);
-  for (let j = 0; j < 4; j++) {
-    if (tt < ARC_T[j]) { const u = tt / ARC_T[j]; return { x: 0.11 + 0.05 * Math.sin(j + u), h: SW + 4 * ARC_H[j] * u * (1 - u), z: z + dist * ARC_D[j] * u, rot: rot + ARC_R[j] * u, flash, lie: 1 }; }
-    tt -= ARC_T[j]; z += dist * ARC_D[j]; rot += ARC_R[j];
+  if (t < KICKS[0]) return { x: 0.11, h: SW, z: za, rot: 0, flash: 0 };
+  const m = Math.min(NMES - 1, Math.floor((t - KICKS[0]) / MES)), K = KICKS[m];
+  let z = za + m * dist, tt = t - K, rot = m * 0.5 * Math.PI, flash = 0;
+  for (let i = 0; i < 12; i++) { const S_ = K + i * TRI; if (t >= S_) flash = Math.max(flash, Math.exp(-(t - S_) / 0.18)); }
+  for (let j = 0; j < NB_ARC; j++) {
+    const dr = (j % 2 ? 1 : 1.5) * Math.PI * Math.min(1, ARC_H[j] * 2.5);
+    if (tt < TRI) { const u = tt / TRI; return { x: 0.11 + 0.04 * Math.sin(j + u), h: SW + 4 * ARC_H[j] * u * (1 - u), z: z + dist * ARC_D[j] * u, rot: rot + dr * u, flash }; }
+    tt -= TRI; z += dist * ARC_D[j]; rot += dr;
   }
-  const u = Math.min(1, tt / ROLL_T), e = 1 - (1 - u) * (1 - u);
-  return { x: 0.11 + 0.05 * Math.sin(4), h: SW, z: z + dist * ROLL_D * e, rot, flash, lie: 1 };
+  const u = Math.min(1, tt / TRI), e = 1 - (1 - u) * (1 - u);
+  return { x: 0.11 + 0.04 * Math.sin(NB_ARC), h: SW, z: z + dist * ROLL_D * e, rot, flash };
 }
 // camera : C, T sans troncature (decoupe propre des lignes derriere la camera)
 function P3c(x, h, z) { const d = [x - CAM.C[0], h - CAM.C[1], z - CAM.C[2]];
@@ -269,6 +271,7 @@ function seg(a, b) {                                      // ajoute un segment 3
 const smooth01 = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
 
 function drawAt(t) {
+  ctx.setTransform(-1, 0, 0, 1, W, 0);                    // image en miroir : il avance vers la DROITE
   const zf = manZc(t);
   // ---- camera ----
   { const side = { C: [2.6, 2.4, zf - 4.4], T: [0.1, 0.75, zf + 1.8] };
