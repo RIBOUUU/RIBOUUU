@@ -99,21 +99,36 @@ function glowP(path, col, w, k, fillA = 0) {
 }
 function smooth(pts) { return () => { const n = pts.length; ctx.moveTo(...pts[0]); for (let i = 0; i < n - 1; i++) { const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(n - 1, i + 2)];
   ctx.bezierCurveTo(p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6, p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6, p2[0], p2[1]); } ctx.closePath(); }; }
-// colombe en vol : le contour de l'aile se deforme entre « aile haute » (w = 1) et « aile basse » (w = -1)
-const BODY_A = [[0.98,-0.06],[0.86,-0.2],[0.7,-0.2],[0.56,-0.1]];
-const WING_UP = [[0.42,-0.42],[0.34,-0.78],[0.24,-1.02],[0.16,-0.78],[0.06,-0.9],[0.02,-0.66],[-0.1,-0.74],[-0.1,-0.5],[-0.24,-0.54],[-0.16,-0.3],[-0.12,-0.1]];
-const BODY_B = [[-0.42,0.0],[-0.78,-0.06],[-0.7,0.06],[-0.9,0.1],[-0.72,0.17],[-0.84,0.27],[-0.5,0.2],[-0.1,0.3],[0.34,0.24],[0.62,0.12],[0.82,0.0],[0.98,-0.02]];
-const WING_DN = WING_UP.map(([x, y]) => [x * 0.85, 0.05 - (y + 0.05) * -0.75 + 0.02]);       // aile rabattue sous le corps
-function doveFly(cx, cy, size, flip, w) {
-  const u = (w + 1) / 2, wing = WING_UP.map(([x, y], i) => [x * u + WING_DN[i][0] * (1 - u), y * u + WING_DN[i][1] * (1 - u)]);
-  const pts = [...BODY_A, ...wing, ...BODY_B].map(([x, y]) => [cx + size * x * flip, cy + size * y]);
-  return smooth(pts);
+// colombe en vol : un CORPS + DEUX AILES separees (plumes en eventail) qui tournent autour de l'epaule, comme un vrai battement
+const BODY = [[0.98,-0.06],[0.86,-0.2],[0.7,-0.2],[0.56,-0.12],[0.2,-0.14],[-0.12,-0.1],[-0.42,0.0],[-0.78,-0.06],[-0.7,0.06],[-0.9,0.1],[-0.72,0.17],[-0.84,0.27],[-0.5,0.2],[-0.1,0.3],[0.34,0.24],[0.62,0.12],[0.82,0.0]];
+function wingShape(len) {                                 // aile pointant vers +x depuis l'epaule (0,0) : bord d'attaque + 7 plumes
+  const p = [[0, -0.04], [0.3 * len, -0.1 * len], [0.65 * len, -0.1 * len], [1.0 * len, -0.03 * len]];
+  for (let i = 0; i < 7; i++) { const u = i / 6, x = (1.0 - 0.8 * u) * len, y = (0.02 + 0.3 * u) * len;
+    p.push([x, y]); p.push([x - 0.07 * len, y - 0.07 * len + 0.03 * len]); }
+  p.push([0.05 * len, 0.18 * len]); return p;
+}
+const WING = wingShape(1.55), WING_FAR = wingShape(1.3);
+function rotPts(pts, ang, ox, oy) { const c = Math.cos(ang), s_ = Math.sin(ang); return pts.map(([x, y]) => [ox + x * c - y * s_, oy + x * s_ + y * c]); }
+function doveFlyDraw(cx, cy, size, flip, phase, alpha) {  // comme la reference : corps redresse, les 2 ailes montent en V puis redescendent devant le corps
+  const up = (1 - Math.cos(2 * Math.PI * phase)) / 2;   // 0 = ailes en bas (sur la note), 1 = ailes en haut (V)
+  const edge = 0.3 + 0.7 * Math.abs(2 * up - 1);        // a mi-course l'aile est vue par la tranche : plus fine
+  const tilt = -0.55;                                    // corps redresse (tete vers le haut)
+  const T = ([x, y]) => [cx + size * x * flip, cy + size * y];
+  const body = rotPts(BODY, tilt, 0, 0);
+  const sh = rotPts([[0.12, -0.16]], tilt, 0, 0)[0];
+  const wing = (shape, a) => rotPts(shape.map(([x, y]) => [x, y * edge]), a, sh[0], sh[1]);
+  const angNear = -1.95 * up + 1.15 * (1 - up), angFar = -1.25 * up + 1.75 * (1 - up);    // proche : en haut vers l'arriere / en bas vers l'avant ; fond : decale
+  glowP(smooth(wing(WING_FAR, angFar).map(T)), COLC, 3 * S, 0.65, alpha * 0.55);
+  glowP(smooth(body.map(T)), COLC, 4 * S, 1, alpha);
+  glowP(smooth(wing(WING, angNear).map(T)), COLC, 4 * S, 1, alpha);
+  glowP(() => { const [ex, ey] = T(rotPts([[0.8, -0.13]], tilt, 0, 0)[0]); ctx.arc(ex, ey, size * 0.025, 0, 7); }, COLC, 2 * S, 0.9);
 }
 const SOL = [[0.62,-0.62],[0.5,-0.72],[0.36,-0.66],[0.3,-0.48],[0.1,-0.36],[-0.3,-0.3],[-0.62,-0.18],[-0.88,-0.2],[-0.66,-0.06],[-0.34,0.02],[0.0,0.06],[0.3,0.0],[0.46,-0.18],[0.52,-0.4],[0.62,-0.5],[0.74,-0.56]];
 const doveSit = (cx, cy, size, flip) => smooth(SOL.map(([x, y]) => [cx + size * x * flip, cy + size * y]));
 const BIRDS = [[0.2, 0.66, 1, 0], [0.55, 0.62, -1, 0], [0.82, 0.72, -1, 0], [0.3, 0.81, 1, 0], [0.68, 0.83, 1, 0]];   // x, y, sens, decalage d'envol
 function drawAt(t) {
   clearBg();
+  if (P.has('solo')) { doveFlyDraw(W * 0.55, H * 0.5, 300 * S, 1, (t / TRI) % 1, 0.5); return; }
   const gy = H * 0.84; glowP(() => { ctx.moveTo(0, gy); ctx.lineTo(W, gy); }, '#3b5bff', 3 * S, 0.4);
   const loading = t >= T_LOAD && t < T_MES, fill = Math.min(1, Math.max(0, (t - T_LOAD - 0.15) / T_FILL));
   for (const [bx, by, f, dl] of BIRDS) {
@@ -124,12 +139,11 @@ function drawAt(t) {
       glowP(doveSit(x0, y0, size * 0.9, f), COLC, 4 * S, k, loading ? 0.5 * fill : 0);
       continue;
     }
-    // en vol : un battement d'ailes par note (aile en haut pile sur la note), elles montent un peu a chaque battement
-    const s = t - T_MES, beat = s / TRI, w = Math.cos(2 * Math.PI * beat);
-    const climb = (s * 0.9 + 0.25 * Math.max(0, Math.sin(2 * Math.PI * beat))) * H * 0.09;
-    const x = x0 + f * s * W * 0.05, y = y0 - size * 0.2 - climb;
-    glowP(doveFly(x, y, size, f, w), COLC, 4 * S, 1, 0.5);
-    glowP(() => { ctx.arc(x + size * 0.8 * f, y - size * 0.12, size * 0.025, 0, 7); }, COLC, 2 * S, 0.9);
+    // en vol : un battement complet par note ; l'aile termine sa descente pile sur la note ; elle monte a chaque coup d'aile
+    const s_ = t - T_MES, beat = s_ / TRI, phase = beat % 1;
+    const climb = (s_ * 0.8 + 0.18 * Math.sin(2 * Math.PI * beat)) * H * 0.09;
+    const x = x0 + f * s_ * W * 0.05, y = y0 - size * 0.25 - climb;
+    doveFlyDraw(x, y, size, f, phase, 0.5);
   }
 }
 window.END = 9;
