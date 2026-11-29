@@ -227,7 +227,8 @@ const SW = 0.15;                                          // hauteur du trottoir
 const T_K1 = 3.2;                           // 1er coup de pied ; vol jusqu'au 1er impact
 const S0 = T_K1;                                        // le coup de pied joue la 1re note                                     // debut de la mesure 3 (1er impact)
 const NMES = 2;                                           // mesures 3 et 4
-const KICKS = [...Array(NMES)].map((_, m) => T_K1 + m * MES);
+const GAP = 2 * CYCLE;                                    // petit silence entre deux mesures (multiple du pas : il frappe toujours du meme pied)
+const PER = MES + GAP, KICKS = [...Array(NMES)].map((_, m) => T_K1 + m * PER);
 const PHK = 0.9;                                          // phase de la jambe droite au moment du coup de pied (pied qui part vers l'avant)
 const walkTc = t => t - T_K1 + PHK * CYCLE;
 const manZc = t => VSPEED * t;                            // il ne s'arrete jamais
@@ -245,9 +246,9 @@ function footA(t) { const [th, sh] = legA(t); return [0.11, SW + hipHc(t) - drop
 const NB_ARC = 11, ARC_H = [...Array(NB_ARC)].map((_, j) => 0.95 * Math.pow(0.78, j));
 const ARC_D = (() => { const w = ARC_H.map(h => Math.sqrt(h)), s_ = w.reduce((a, b) => a + b, 0); return w.map(x => 0.95 * x / s_); })(), ROLL_D = 0.05;
 function canAt(t) {                                       // -> {x, h, z, rot, flash}
-  const za = footA(KICKS[0])[2], dist = VSPEED * MES;
+  const za = footA(KICKS[0])[2], dist = VSPEED * PER;
   if (t < KICKS[0]) return { x: 0.11, h: SW, z: za, rot: 0, flash: 0 };
-  const m = Math.min(NMES - 1, Math.floor((t - KICKS[0]) / MES)), K = KICKS[m];
+  const m = Math.min(NMES - 1, Math.floor((t - KICKS[0]) / PER)), K = KICKS[m];
   let z = za + m * dist, tt = t - K, rot = m * 0.5 * Math.PI, flash = 0;
   for (let i = 0; i < 12; i++) { const S_ = K + i * TRI; if (t >= S_) flash = Math.max(flash, Math.exp(-(t - S_) / 0.18)); }
   for (let j = 0; j < NB_ARC; j++) {
@@ -332,7 +333,7 @@ function drawAt(t) {
   // la canette passe devant ses jambes quand elle est plus pres de la camera (rare) : on la redessine par-dessus si elle est devant
   if (cp[2] > 0.3 && cp[2] < P3c(0, SW, zf)[2] - 0.2) { const hh = 0.17, lyr = Math.abs(Math.sin(c.rot)), mid = c.h + 0.5 * hh * (1 - lyr) + 0.034 * lyr; const [px, py] = scr(P3c(c.x, mid, c.z)); canette(px, py, sc_(c.z) * hh, c.rot, 1 + 0.8 * c.flash); }
 }
-window.END = S0 + NMES * MES + 1.0;
+window.END = S0 + NMES * MES + (NMES - 1) * GAP + 1.0;
 window.TIMES = { S0, MES, TRI, NMES };
 window.renderAt = t => { drawAt(t); return cv.toDataURL('image/jpeg', 0.94); };
 window.READY = true;
