@@ -66,7 +66,9 @@ const SFX = {
   const port = srv.address().port;
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
-  const q = `total=${total}` + (timings ? `&timings=${encodeURIComponent(JSON.stringify(timings))}` : '');
+  const useWords = VOICE && fs.existsSync(path.join(DIR, 'mots_hugo.json')); // minutage mot à mot (transcription ElevenLabs)
+  const q = `total=${total}` + (useWords ? '&words=1' : timings ? `&timings=${encodeURIComponent(JSON.stringify(timings))}` : '');
+  if (useWords) console.log('calage mot à mot : mots_hugo.json');
   await page.goto(`http://localhost:${port}/video.html?${q}`);
   await page.evaluate(() => window.ready);
   const events = await page.evaluate(() => window.EVENTS);
@@ -92,7 +94,7 @@ const SFX = {
     const ms = Math.max(0, Math.round(e.t * 1000));
     filters.push(`[${idx}:a]aresample=48000,aformat=channel_layouts=stereo,adelay=${ms}|${ms}[s${j}]`); labels.push(`[s${j}]`); idx++;
   });
-  filters.push(`${labels.join('')}amix=inputs=${labels.length}:normalize=0,alimiter=limit=0.95,apad[a]`);
+  filters.push(`${labels.join('')}amix=inputs=${labels.length}:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,apad[a]`);
   args.push('-filter_complex', filters.join(';'), '-map', '0:v', '-map', '[a]', '-t', String(total), '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', OUT);
   execFileSync('ffmpeg', args, { stdio: 'inherit' });
   fs.unlinkSync(silent);
