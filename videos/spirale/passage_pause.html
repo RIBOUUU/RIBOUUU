@@ -100,8 +100,16 @@ function glow(path, col, w, k = 1, fill = false) {
 }
 const EV = +(P.get('ev') || 1);                         // evenement / mesure (1 a 5)
 let CAMZ = 0;
-const proj = (x, z) => { const zz = Math.max(0.5, z - CAMZ); return [W / 2 + x * (1400 * S) / zz, H * 0.18 + 6 * (1400 * S) / zz]; };   // camera en hauteur (6 m) : vue plongeante
-const sc_ = z => (1400 * S) / Math.max(0.5, z - CAMZ);
+// camera 3D generale : position C, cible T (permet de tourner autour de lui)
+let CAM = { C: [0, 6, -6], T: [0, 0, 3] }, CB = null;
+function camSetup() { const [cx, cy, cz] = CAM.C, [tx, ty, tz] = CAM.T; let f = [tx - cx, ty - cy, tz - cz]; const n = Math.hypot(...f); f = f.map(v => v / n);
+  let r = [f[1] * 0 - f[2] * 1, f[2] * 0 - f[0] * 0, f[0] * 1 - f[1] * 0]; const nr = Math.hypot(...r); r = r.map(v => v / nr);
+  const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]]; CB = { f, r, u }; }
+const FOC = 1400 * S;
+function P3w(x, h, z) { const d = [x - CAM.C[0], h - CAM.C[1], z - CAM.C[2]], xc = d[0] * CB.r[0] + d[1] * CB.r[1] + d[2] * CB.r[2],
+  yc = d[0] * CB.u[0] + d[1] * CB.u[1] + d[2] * CB.u[2], zc = Math.max(0.3, d[0] * CB.f[0] + d[1] * CB.f[1] + d[2] * CB.f[2]); return [W / 2 + FOC * xc / zc, H * 0.5 - FOC * yc / zc]; }
+const proj = (x, z) => P3w(x, 0, z);
+const sc_ = z => { const a = P3w(0, 0, z), b = P3w(0, 1, z); return Math.abs(a[1] - b[1]); };   // pixels par metre (verticalement) a cet endroit
 const DOVE = [[0.98,-0.06],[0.86,-0.2],[0.7,-0.2],[0.56,-0.1],[0.42,-0.42],[0.34,-0.78],[0.24,-1.02],[0.16,-0.78],[0.06,-0.9],[0.02,-0.66],[-0.1,-0.74],[-0.1,-0.5],[-0.24,-0.54],[-0.16,-0.3],[-0.12,-0.1],
   [-0.42,0.0],[-0.78,-0.06],[-0.7,0.06],[-0.9,0.1],[-0.72,0.17],[-0.84,0.27],[-0.5,0.2],[-0.1,0.3],[0.34,0.24],[0.62,0.12],[0.82,0.0],[0.98,-0.02]];
 function dove(cx, cy, size, flip, rot) {                // colombe : un seul contour arrondi, ailes levees
@@ -159,10 +167,13 @@ function manZ(t) {                                       // position de ses pied
 }
 const moving = t => t < T_TOUCH || t >= T_MES;
 function drawAt(t) {
+  // camera : derriere lui, en hauteur ; pendant la pause elle tourne autour de lui jusqu'a la vue de cote (pour voir sa vraie demarche)
+  { const zf0 = manZ(t), u = Math.min(1, Math.max(0, (t - T_TOUCH - 0.05) / (T_MES - T_TOUCH - 0.1))), e = u * u * (3 - 2 * u), phi = e * Math.PI / 2, dist = 8.5 - 2.3 * e;
+    CAM = { C: [-dist * Math.sin(phi), 6 - 4.6 * e, zf0 - dist * Math.cos(phi)], T: [0, 0.9 * e, zf0 + 3 * (1 - e)] }; camSetup(); }
   CAMZ = -6; clearBg();
-  const curb = (z, far) => { glow(() => { const [a1, b1] = proj(-7, z), [a2, b2] = proj(7, z); ctx.moveTo(a1, b1); ctx.lineTo(a2, b2); }, '#8fa8ff', 4 * S, 0.7);
-    const z2 = far ? z + 2.5 : z - 2.5; glow(() => { const [a1, b1] = proj(-7, z2), [a2, b2] = proj(7, z2); ctx.moveTo(a1, b1); ctx.lineTo(a2, b2); }, '#3b5bff', 2 * S, 0.35);
-    for (let x = -6; x <= 6; x += 1.5) glow(() => { ctx.moveTo(...proj(x, z)); ctx.lineTo(...proj(x, z2)); }, '#3b5bff', 1.5 * S, 0.25); };
+  const curb = (z, far) => { glow(() => { const [a1, b1] = proj(-3.2, z), [a2, b2] = proj(3.2, z); ctx.moveTo(a1, b1); ctx.lineTo(a2, b2); }, '#8fa8ff', 4 * S, 0.7);
+    const z2 = far ? z + 2.5 : z - 2.5; glow(() => { const [a1, b1] = proj(-3.2, z2), [a2, b2] = proj(3.2, z2); ctx.moveTo(a1, b1); ctx.lineTo(a2, b2); }, '#3b5bff', 2 * S, 0.35);
+    for (let x = -3; x <= 3; x += 1.5) glow(() => { ctx.moveTo(...proj(x, z)); ctx.lineTo(...proj(x, z2)); }, '#3b5bff', 1.5 * S, 0.25); };
   curb(Z0 - 0.3, false); curb(Z1 + 0.3, true);
   // le passage : eteint -> chargement (contours qui s'allument + cases qui se remplissent) -> clignote bleu/noir sur chaque note
   const loading = t >= T_LOAD && t < T_MES, fill = Math.min(1, Math.max(0, (t - T_LOAD - 0.15) / T_FILL));
@@ -184,10 +195,10 @@ function drawAt(t) {
   const zf = manZ(t), A = legAngles(phw), B = legAngles((phw + 0.5) % 1);
   const drop = ([th, sh]) => LT * Math.cos(th) + LS * Math.cos(sh);
   const hipH = Math.max(drop(A), drop(B)) + 0.012;
-  const f = 1400 * S, P3 = (x, h, z) => { const zz = Math.max(0.5, z - CAMZ); return [W / 2 + x * f / zz, H * 0.18 + (6 - h) * f / zz]; };
+  const P3 = P3w;
   const k = 1.75 * sc_(zf) / (880 * S), [ax, ay] = P3(0, 0, zf);
   const loc = ([x, y]) => [ax + (x - ax) / k, ay + (y - ay) / k];          // ecran -> repere du modele (epaisseur du neon constante)
-  const YAW = 0.55, cy_ = Math.cos(YAW), sy_ = Math.sin(YAW);        // on le voit de 3/4 dos : les genoux qui se plient se voient
+  const YAW = 0.0, cy_ = Math.cos(YAW), sy_ = Math.sin(YAW);        // on le voit de 3/4 dos : les genoux qui se plient se voient
   const pt = (x, h, z) => loc(P3(x * cy_ + z * sy_, h, zf - x * sy_ + z * cy_));
   const crv = [];
   const limb = (a0, j, e) => crv.push([a0[0], a0[1], 2 * j[0] - (a0[0] + e[0]) / 2, 2 * j[1] - (a0[1] + e[1]) / 2, e[0], e[1]]);
