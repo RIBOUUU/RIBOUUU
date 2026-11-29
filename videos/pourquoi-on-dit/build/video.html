@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<style>html,body{margin:0;background:#000}canvas{display:block}</style>
+</head><body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<script>
+'use strict';
+/* Rendu image par image de « Pourquoi on dit… poser un lapin ? »
+   render(t) dessine l'image à l'instant t (secondes). TIMINGS = début/fin de chaque paragraphe de la voix. */
+const W = 1080, H = 1920;
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const P = new URLSearchParams(location.search);
+let TIMINGS = JSON.parse(P.get('timings') || 'null');
+const TOTAL = Number(P.get('total') || 46);
+
+const PARAS = [
+  "Pourquoi on dit « poser un lapin » ? Pourquoi un lapin… et pas une girafe ?",
+  "Tout le monde a sa théorie. « Parce que le lapin s'enfuit vite. » Faux. « À cause des pièges des chasseurs. » Faux aussi.",
+  "La vraie histoire… est beaucoup moins mignonne.",
+  "Paris, fin du dix-neuvième siècle. En argot, un « lapin », c'est une arnaque : quelqu'un qui ne paie pas. On « voyage en lapin » quand on prend la diligence sans payer sa place.",
+  "Et « poser un lapin » ? À l'origine… c'est un monsieur qui passe la soirée avec une dame… et qui file sans lui payer ce qu'il lui doit.",
+  "Petit à petit, l'expression a glissé. Ne pas payer… est devenu : ne pas venir. Et aujourd'hui, tout le monde l'utilise… sans savoir qu'on parle d'une arnaque.",
+  "Donc la prochaine fois qu'on te pose un lapin… dis-toi qu'à l'époque, c'était pire. Envoie ça à la personne qui t'en a posé un.",
+];
+// Estimation si pas de minutage réel : proportionnel au nombre de caractères
+if (!TIMINGS) {
+  const gap = 0.45, chars = PARAS.map(p => p.length), sum = chars.reduce((a, b) => a + b, 0);
+  const speak = TOTAL - gap * (PARAS.length - 1) - 0.3;
+  let t = 0.15; TIMINGS = chars.map(c => { const d = speak * c / sum, r = [t, t + d]; t += d + gap; return r; });
+}
+// Une scène couvre son paragraphe + la pause qui suit
+const SC = TIMINGS.map((r, i) => [i === 0 ? 0 : r[0] - 0.2, i < TIMINGS.length - 1 ? TIMINGS[i + 1][0] - 0.2 : TOTAL + 0.5]);
+
+/* ---------- outils ---------- */
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, k) => a + (b - a) * k;
+const eOut = k => 1 - Math.pow(1 - clamp(k), 3);
+const eIn = k => Math.pow(clamp(k), 3);
+const eBack = k => { k = clamp(k); const c1 = 1.9, c3 = c1 + 1; return 1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2); };
+const prog = (u, a, b) => clamp((u - a) / (b - a));
+const SANS = "'Inter Display','Inter',sans-serif", SERIF = "'DejaVu Serif','Liberation Serif',serif", EMO = "'Noto Color Emoji'";
+function font(sz, w = 900, fam = SANS, it = '') { ctx.font = `${it} ${w} ${sz}px ${fam}, ${EMO}`; }
+function txt(s, x, y, sz, col, o = {}) {
+  font(sz, o.w ?? 900, o.fam ?? SANS, o.it ?? '');
+  ctx.textAlign = o.align ?? 'center'; ctx.textBaseline = 'middle';
+  if (o.shadow !== false) { ctx.shadowColor = o.shCol ?? 'rgba(0,0,0,.55)'; ctx.shadowBlur = o.blur ?? 0; ctx.shadowOffsetY = o.shY ?? 6; }
+  if (o.stroke) { ctx.lineJoin = 'round'; ctx.lineWidth = o.stroke; ctx.strokeStyle = o.strokeCol ?? '#000'; ctx.strokeText(s, x, y); }
+  ctx.fillStyle = col; ctx.fillText(s, x, y);
+  ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+}
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+function withAlpha(a, f) { ctx.save(); ctx.globalAlpha *= clamp(a); f(); ctx.restore(); }
+function at(x, y, s, rot, f) { ctx.save(); ctx.translate(x, y); ctx.rotate(rot || 0); ctx.scale(s, s); f(); ctx.restore(); }
+function hash(n) { const x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x); }
+
+/* ---------- ressources ---------- */
+const IMG = {};
+function loadSvg(key, svgText) { return new Promise(r => { const im = new Image(); im.onload = () => { IMG[key] = im; r(); }; im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgText); }); }
+let GRAIN;
+function makeGrain() {
+  GRAIN = document.createElement('canvas'); GRAIN.width = 540; GRAIN.height = 960;
+  const g = GRAIN.getContext('2d'), d = g.createImageData(540, 960);
+  for (let i = 0; i < d.data.length; i += 4) { const v = Math.random() * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; }
+  g.putImageData(d, 0, 0);
+}
+async function init() {
+  const svg = await (await fetch('lapin.svg')).text();
+  await loadSvg('lapin', svg);
+  // silhouette sombre aux yeux rouges pour la scène « moins mignonne »
+  const dark = svg.replace(/fill="url\(#[a-z0-9]+\)"/g, 'fill="#120d1a"').replace(/fill="#ffb3c7"/g, 'fill="#2a1020"').replace(/fill="#ffc2d3"/g, 'fill="#120d1a"')
+    .replace(/fill="#ff9ab8"/g, 'fill="#120d1a"').replace(/fill="#ffffff"/g, 'fill="#120d1a"').replace(/fill="#141019"/g, 'fill="#ff2a3d"').replace(/fill="#ff8fab"/g, 'fill="#3a1424"')
+    .replace(/stroke="#b5acd9"/g, 'stroke="#2a1d33"').replace(/stroke="#c9c1ea"/g, 'stroke="#2a1d33"');
+  await loadSvg('lapinNoir', dark);
+  await document.fonts.load('900 80px "Inter Display"'); await document.fonts.load('700 80px "Inter Display"');
+  await document.fonts.load('italic 700 80px "DejaVu Serif"'); await document.fonts.load('700 80px "DejaVu Serif"');
+  makeGrain();
+}
+
+/* ---------- fonds ---------- */
+function bgDark(c1, c2, c3) {
+  const g = ctx.createRadialGradient(540, 800, 50, 540, 800, 1300);
+  g.addColorStop(0, c1); g.addColorStop(.55, c2); g.addColorStop(1, c3);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+}
+function bgPaper() {
+  const g = ctx.createRadialGradient(540, 860, 80, 540, 860, 1250);
+  g.addColorStop(0, '#efdfbf'); g.addColorStop(.55, '#cfae7a'); g.addColorStop(1, '#5e4329');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = 'rgba(60,38,16,.75)'; ctx.lineWidth = 4; ctx.strokeRect(70, 70, W - 140, H - 140);
+  ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(60,38,16,.5)'; ctx.strokeRect(86, 86, W - 172, H - 172);
+}
+function grain(t, a) {
+  ctx.save(); ctx.globalAlpha = a; ctx.globalCompositeOperation = 'overlay';
+  const ox = Math.floor(hash(Math.floor(t * 24)) * 300), oy = Math.floor(hash(Math.floor(t * 24) + 7) * 600);
+  ctx.drawImage(GRAIN, -ox, -oy, W * 1.6, H * 1.6); ctx.restore();
+}
+
+/* ---------- éléments ---------- */
+function tag(u) {
+  const k = eBack(prog(u, 0, .45)), y = lerp(-120, 230, k);
+  font(40); const w = ctx.measureText('POURQUOI ON DIT…').width + 80;
+  ctx.save(); ctx.shadowColor = 'rgba(255,210,63,.4)'; ctx.shadowBlur = 40;
+  rr(540 - w / 2, y - 38, w, 76, 38); ctx.fillStyle = '#ffd23f'; ctx.fill(); ctx.restore();
+  txt('POURQUOI ON DIT…', 540, y + 2, 40, '#141019', { shadow: false });
+}
+function rabbit(key, x, y, s, rot) { const im = IMG[key]; at(x, y, s, rot, () => ctx.drawImage(im, -im.width / 2, -im.height, im.width, im.height)); }
+function card(y, label, u, a, sStrike, sStamp) {
+  const k = eOut(prog(u, a, a + .35));
+  ctx.save(); ctx.translate(lerp(700, 0, k), 0); ctx.globalAlpha = k;
+  rr(110, y, 860, 200, 36); ctx.fillStyle = 'rgba(255,255,255,.08)'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.16)'; ctx.stroke();
+  txt(label, 540, y + 100, 52, '#f6eded', { w: 800, shadow: false });
+  const ks = eOut(prog(u, sStrike, sStrike + .25));
+  if (ks > 0) { ctx.save(); ctx.translate(150, y + 104); ctx.rotate(-.03); ctx.shadowColor = 'rgba(255,59,82,.8)'; ctx.shadowBlur = 20;
+    rr(0, -4, 780 * ks, 8, 4); ctx.fillStyle = '#ff3b52'; ctx.fill(); ctx.restore(); }
+  const kp = prog(u, sStamp, sStamp + .22);
+  if (kp > 0) {
+    const s = lerp(2.4, 1, eOut(kp));
+    at(850, y - 10, s, .17, () => { ctx.globalAlpha = Math.min(1, kp * 3);
+      rr(-120, -44, 240, 88, 14); ctx.fillStyle = 'rgba(8,5,10,.9)'; ctx.fill(); ctx.lineWidth = 9; ctx.strokeStyle = '#ff3b52'; ctx.stroke();
+      txt('FAUX', 0, 3, 60, '#ff3b52', { shadow: false }); });
+  }
+  ctx.restore();
+}
+function phone(u, x, y) {
+  rr(x - 260, y - 330, 520, 660, 60); ctx.fillStyle = '#17141f'; ctx.fill(); ctx.lineWidth = 8; ctx.strokeStyle = '#3a3550'; ctx.stroke();
+  rr(x - 70, y - 312, 140, 26, 13); ctx.fillStyle = '#000'; ctx.fill();
+  const min = 47 + Math.floor(clamp(u / 4) * 1);
+  txt(`23:${min}`, x, y - 230, 64, '#fff', { w: 700, shadow: false });
+  const kb = eBack(prog(u, .2, .6));
+  at(x - 30, y - 70, kb, 0, () => {
+    rr(-200, -60, 400, 120, 40); ctx.fillStyle = '#2f2b3d'; ctx.fill();
+    txt("J'arrive dans 5 min 😘", 0, 2, 36, '#fff', { w: 700, shadow: false });
+  });
+  withAlpha(prog(u, .9, 1.3), () => txt('Vu à 22:12', x + 150, y + 20, 26, '#8d88a6', { w: 600, shadow: false }));
+}
+
+/* ---------- sous-titres synchronisés (mot par mot, estimés dans chaque paragraphe) ---------- */
+const CAP = (() => {
+  const out = [];
+  PARAS.forEach((p, i) => {
+    const words = p.replace(/[«»]/g, '').split(/\s+/).filter(Boolean);
+    const [a, b] = TIMINGS[i], lens = words.map(w => w.length + 2), sum = lens.reduce((x, y) => x + y, 0);
+    let t = a; const ws = words.map((w, j) => { const d = (b - a) * lens[j] / sum, r = { w, s: t, e: t + d }; t += d; return r; });
+    for (let j = 0; j < ws.length; j += 4) { const g = ws.slice(j, j + 4); out.push({ words: g, s: g[0].s, e: g[g.length - 1].e }); }
+  });
+  return out;
+})();
+const HILITE = /lapin|girafe|faux|arnaque|paie|payer|venir|dame|monsieur|pire|mignonne|théorie|1880|argot/i;
+function captions(t) {
+  const g = CAP.find(c => t >= c.s && t < c.e + .12); if (!g) return;
+  font(64); const widths = g.words.map(w => ctx.measureText(w.w).width), GAP = 22;
+  const total = widths.reduce((a, b) => a + b, 0) + GAP * (widths.length - 1); let x = -total / 2;
+  const pop = eBack(prog(t, g.s, g.s + .18));
+  at(540, 1470, lerp(.85, 1, pop), 0, () => {
+    g.words.forEach((w, i) => {
+      const cur = t >= w.s && t < w.e + .05, col = cur ? '#ffd23f' : (HILITE.test(w.w) ? '#ffe68a' : '#ffffff');
+      const xx = x + widths[i] / 2;
+      at(xx, 0, cur ? 1.06 : 1, 0, () => txt(w.w, 0, 0, 64, col, { align: 'center', stroke: 12, strokeCol: 'rgba(0,0,0,.85)', shY: 6 }));
+      x += widths[i] + GAP;
+    });
+  });
+}
+
+/* ---------- scènes ---------- */
+const S = [
+  // 0 — la question
+  (u, d, t) => {
+    bgDark('#2b2350', '#120f22', '#07060d');
+    const z = lerp(1, 1.05, u / d); ctx.save(); ctx.translate(540, 960); ctx.scale(z, z); ctx.translate(-540, -960);
+    const sp = ctx.createRadialGradient(540, 700, 10, 540, 700, 450); sp.addColorStop(0, 'rgba(255,210,63,.22)'); sp.addColorStop(1, 'rgba(255,210,63,0)');
+    ctx.fillStyle = sp; ctx.fillRect(0, 200, W, 1000);
+    tag(u);
+    const kr = eBack(prog(u, .15, .6)), tilt = prog(u, d * .62, d * .62 + .3) * -.16;
+    rabbit('lapin', 540, 900 + Math.sin(u * 3) * 6, .62 * kr, tilt);
+    if (u > d * .62) withAlpha(prog(u, d * .62, d * .62 + .2), () => txt('?', 700, 380 - Math.sin(u * 5) * 8, 120, '#ffd23f', { blur: 20, shCol: 'rgba(255,210,63,.5)' }));
+    withAlpha(prog(u, .35, .6), () => txt('POSER UN', 540, lerp(1040, 1000, eOut(prog(u, .35, .7))), 92, '#e9e6ff', { w: 800 }));
+    const ks = prog(u, .55, .8);
+    if (ks > 0) at(540, 1150, lerp(2.4, 1, eOut(ks)), 0, () => { ctx.globalAlpha = Math.min(1, ks * 3);
+      txt('LAPIN ?', 0, 14, 230, '#b8860b', { shadow: false }); txt('LAPIN ?', 0, 0, 230, '#ffd23f', { shY: 24, blur: 40 }); });
+    ctx.restore();
+  },
+  // 1 — les fausses pistes
+  (u, d) => {
+    bgDark('#3a1420', '#170a10', '#08050a');
+    withAlpha(prog(u, 0, .3), () => { txt('Tout le monde', 540, 420, 86, '#fff'); txt('a sa théorie…', 540, 520, 86, '#ff5a6e'); });
+    card(720, '« Le lapin s\'enfuit vite »', u, d * .18, d * .36, d * .42);
+    card(1000, '« Les pièges des chasseurs »', u, d * .5, d * .8, d * .86);
+  },
+  // 2 — beaucoup moins mignonne
+  (u, d) => {
+    bgDark('#1a0a12', '#09060c', '#000');
+    const z = lerp(.6, .78, eOut(u / d));
+    withAlpha(prog(u, 0, .5), () => {
+      const gl = ctx.createRadialGradient(540, 780, 20, 540, 780, 420); gl.addColorStop(0, 'rgba(255,40,60,.18)'); gl.addColorStop(1, 'rgba(255,40,60,0)');
+      ctx.fillStyle = gl; ctx.fillRect(0, 300, W, 900);
+      rabbit('lapinNoir', 540, 1040, z, 0);
+    });
+    withAlpha(prog(u, .1, .5), () => txt('La vraie histoire…', 540, 300, 80, '#ffffff', { w: 800 }));
+    const kw = prog(u, d * .4, d * .4 + .35);
+    if (kw > 0) at(540, 1200, lerp(1.6, 1, eOut(kw)), 0, () => { ctx.globalAlpha = kw;
+      txt('beaucoup moins', 0, 0, 92, '#ff3b52'); txt('mignonne…', 0, 100, 92, '#ff3b52'); });
+  },
+  // 3 — Paris 1880, l'argot
+  (u, d) => {
+    bgPaper();
+    const D8 = 'PARIS · FIN XIXᵉ SIÈCLE', n = Math.floor(prog(u, .1, 1.2) * D8.length);
+    txt(D8.slice(0, n), 540, 300, 46, '#2a1d10', { fam: SERIF, w: 700, shadow: false });
+    const kr = eOut(prog(u, .8, 1.4)); ctx.fillStyle = '#3c2610'; ctx.fillRect(540 - 260 * kr, 378, 520 * kr, 3);
+    const kw = prog(u, d * .14, d * .14 + .5);
+    withAlpha(kw, () => at(540, 520, lerp(1.15, 1, eOut(kw)), 0, () => txt('« lapin »', 0, 0, 160, '#2a1d10', { fam: SERIF, it: 'italic', w: 700, shadow: false })));
+    withAlpha(prog(u, d * .3, d * .3 + .4), () => txt('en argot :', 540, 730, 56, '#2a1d10', { fam: SERIF, w: 400, shadow: false }));
+    const kd = prog(u, d * .38, d * .38 + .4);
+    withAlpha(kd, () => {
+      font(58, 700, SERIF); const w = ctx.measureText("quelqu'un qui ne paie pas").width;
+      ctx.fillStyle = 'rgba(178,34,34,.45)'; ctx.fillRect(540 - w / 2, 822, w * eOut(prog(u, d * .45, d * .45 + .5)), 24);
+      txt("quelqu'un qui ne paie pas", 540, 810, 58, '#2a1d10', { fam: SERIF, w: 700, shadow: false });
+    });
+    const ke = prog(u, d * .62, d * .62 + .5);
+    withAlpha(ke, () => {
+      txt('🐎', 540, lerp(1060, 1030, eOut(ke)), 110, '#000', { shadow: false });
+      txt('« voyager en lapin » :', 540, 1170, 46, '#4a3218', { fam: SERIF, it: 'italic', w: 400, shadow: false });
+      txt('prendre la diligence sans payer', 540, 1235, 46, '#4a3218', { fam: SERIF, it: 'italic', w: 400, shadow: false });
+    });
+  },
+  // 4 — à l'origine : le monsieur et la dame
+  (u, d) => {
+    bgPaper();
+    withAlpha(prog(u, 0, .4), () => txt("À l'origine…", 540, 300, 72, '#2a1d10', { fam: SERIF, it: 'italic', w: 700, shadow: false }));
+    const km = eOut(prog(u, d * .18, d * .18 + .45)), kd = eOut(prog(u, d * .38, d * .38 + .45));
+    const flee = eIn(prog(u, d * .66, d * .66 + .6));
+    // le monsieur (part en courant)
+    withAlpha(km, () => {
+      const x = lerp(-200, 340, km) - flee * 900;
+      txt('🎩', x, 720, 190, '#000', { shadow: false });
+      txt('un monsieur', x, 880, 46, '#2a1d10', { fam: SERIF, w: 700, shadow: false });
+      if (flee > 0 && flee < 1) { ctx.strokeStyle = 'rgba(42,29,16,.6)'; ctx.lineWidth = 6; for (let i = 0; i < 4; i++) { const yy = 660 + i * 40; ctx.beginPath(); ctx.moveTo(x + 110, yy); ctx.lineTo(x + 110 + 160 * flee + i * 20, yy); ctx.stroke(); } }
+    });
+    withAlpha(kd, () => {
+      const x = lerp(1280, 740, kd);
+      txt('💃', x, 720, 190, '#000', { shadow: false });
+      txt('une dame', x, 880, 46, '#2a1d10', { fam: SERIF, w: 700, shadow: false });
+    });
+    const kp = prog(u, d * .72, d * .72 + .3);
+    if (kp > 0) at(540, 1140, lerp(2, 1, eOut(kp)), -.04, () => { ctx.globalAlpha = Math.min(1, kp * 2);
+      rr(-330, -70, 660, 140, 20); ctx.fillStyle = 'rgba(139,26,26,.92)'; ctx.fill();
+      txt('IL FILE SANS PAYER 💸', 0, 4, 56, '#fff6e0', { shadow: false }); });
+  },
+  // 5 — le glissement
+  (u, d) => {
+    bgDark('#1d2a4a', '#0f1426', '#06070d');
+    withAlpha(prog(u, 0, .4), () => txt("L'expression a glissé…", 540, 380, 64, '#cfd6ff', { w: 700 }));
+    txt('NE PAS', 540, 700, 130, '#ffffff');
+    const A = 'PAYER', B = 'VENIR', base = d * .28;
+    font(170); const lw = 150, x0 = 540 - lw * 2;
+    for (let i = 0; i < 5; i++) {
+      const k = prog(u, base + i * .09, base + i * .09 + .3), flip = Math.cos(k * Math.PI);
+      const ch = k < .5 ? A[i] : B[i], col = k < .5 ? '#ff5a6e' : '#5dff9a';
+      at(x0 + i * lw, 880, 1, 0, () => { ctx.scale(1, Math.max(.02, Math.abs(flip))); txt(ch, 0, 0, 170, col, { shY: 10 }); });
+    }
+    withAlpha(prog(u, d * .62, d * .62 + .4), () => {
+      txt("Aujourd'hui, tout le monde l'utilise…", 540, 1120, 50, '#ffffff', { w: 700 });
+      txt('sans savoir que c\'est une arnaque 🤫', 540, 1195, 50, '#ffd23f', { w: 800 });
+    });
+  },
+  // 6 — la fin : le téléphone
+  (u, d) => {
+    bgDark('#2b2350', '#120f22', '#07060d');
+    phone(u, 540, 720);
+    const kr = eBack(prog(u, d * .25, d * .25 + .5));
+    rabbit('lapin', 850, 1080, .36 * kr, Math.sin(u * 4) * .05);
+    const kc = prog(u, d * .55, d * .55 + .4), pulse = 1 + Math.sin(u * 6) * .025;
+    if (kc > 0) at(540, 1210, lerp(.6, 1, eBack(kc)) * pulse, 0, () => { ctx.globalAlpha = Math.min(1, kc * 2);
+      rr(-430, -62, 860, 124, 62); ctx.fillStyle = '#ffd23f'; ctx.fill();
+      txt('📲 Envoie-la à ton lapin 🐇', 0, 3, 50, '#141019', { shadow: false }); });
+  },
+];
+
+/* ---------- transitions et habillage ---------- */
+function render(t) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.clearRect(0, 0, W, H);
+  let i = SC.findIndex(s => t >= s[0] && t < s[1]); if (i < 0) i = SC.length - 1;
+  const [a, b] = SC[i], u = t - a, d = b - a;
+  // petit tremblement sur les impacts
+  const sh = shakeAt(t); ctx.save(); ctx.translate(sh[0], sh[1]);
+  S[i](u, d, t);
+  ctx.restore();
+  // fondu entre scènes
+  const fin = clamp(1 - u / .18); if (i > 0 && fin > 0) withAlpha(fin, () => { ctx.fillStyle = (i === 3) ? '#fff8e8' : '#000'; ctx.fillRect(0, 0, W, H); });
+  grain(t, i === 3 || i === 4 ? .22 : .12);
+  // barre de progression
+  rr(90, 110, 900, 8, 4); ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fill();
+  rr(90, 110, 900 * clamp(t / TOTAL), 8, 4); ctx.fillStyle = (i === 3 || i === 4) ? '#8b1a1a' : '#ffd23f'; ctx.fill();
+  captions(t);
+}
+// moments d'impact (aussi utilisés pour les bruitages)
+function events() {
+  const e = [], s = i => SC[i][0], d = i => SC[i][1] - SC[i][0];
+  e.push({ t: s(0) + .05, k: 'whoosh' }, { t: s(0) + .55, k: 'impact' }, { t: s(0) + .15, k: 'pop' });
+  e.push({ t: s(1) + d(1) * .18, k: 'whoosh' }, { t: s(1) + d(1) * .42, k: 'stamp' }, { t: s(1) + d(1) * .5, k: 'whoosh' }, { t: s(1) + d(1) * .86, k: 'stamp' });
+  e.push({ t: s(2) + d(2) * .4, k: 'impact' });
+  e.push({ t: s(3), k: 'swoosh' }, { t: s(3) + d(3) * .22, k: 'pop' });
+  e.push({ t: s(4) + d(4) * .66, k: 'whoosh' }, { t: s(4) + d(4) * .72, k: 'stamp' });
+  for (let i = 0; i < 5; i++) e.push({ t: s(5) + d(5) * .28 + i * .09 + .15, k: 'tick' });
+  e.push({ t: s(6) + .2, k: 'notif' }, { t: s(6) + d(6) * .25, k: 'pop' }, { t: s(6) + d(6) * .55, k: 'impact' });
+  return e;
+}
+function shakeAt(t) {
+  let m = 0; for (const e of EVENTS) if ((e.k === 'impact' || e.k === 'stamp') && t >= e.t && t < e.t + .25) m = Math.max(m, (1 - (t - e.t) / .25) * 14);
+  return m ? [Math.sin(t * 190) * m, Math.cos(t * 160) * m] : [0, 0];
+}
+const EVENTS = events();
+window.ready = init().then(() => true);
+window.renderAt = t => { render(t); };
+window.frameJpeg = t => { render(t); return cv.toDataURL('image/jpeg', .9).slice(23); };
+window.EVENTS = EVENTS; window.TOTAL = TOTAL;
+</script></body></html>
