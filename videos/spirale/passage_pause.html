@@ -142,10 +142,20 @@ function poly(pts) { return () => { ctx.moveTo(...pts[0]); pts.slice(1).forEach(
 const TRI = 0.4876;
 const T_TOUCH = 2.0, T_LOAD = T_TOUCH + 0.25, T_FILL = 1.0, T_MES = T_LOAD + T_FILL + 0.15, MES = 12 * TRI;
 const Z0 = 2.0, Z1 = 11.0, NB = 8, BW = (Z1 - Z0) / (2 * NB - 1);
+const CYCLE = 1.25, WOFF = 0.5;                         // meme marche que celle reglee de profil
+function legAngles(ph) {
+  const th = 0.34 * Math.cos(2 * Math.PI * ph);
+  let k = ph < 0.15 ? 0.1 * Math.sin(Math.PI * ph / 0.15) : 0;
+  if (ph > 0.35) k = 0.85 * Math.pow(Math.sin(Math.PI * (ph - 0.35) / 0.65), 1.3);
+  return [th, th - k];
+}
+const M = 1 / 503;                                       // unites du modele -> metres (1,75 m = 880 unites)
+const LT = 220 * M, LS = 200 * M, LTO = 250 * M, LNK = 50 * M, LA = 170 * M, LF = 150 * M, RH = 78 * M;
+const VSPEED = 2 * 0.45 * (LT + LS) / CYCLE;             // vitesse = longueur des pas : aucun glissement
 function manZ(t) {                                       // position de ses pieds (profondeur)
-  if (t < T_TOUCH) return 0.4 + (Z0 + 0.15 - 0.4) * (t / T_TOUCH);
+  if (t < T_TOUCH) return Z0 + 0.15 - VSPEED * (T_TOUCH - t);
   if (t < T_MES) return Z0 + 0.15;                       // pause pendant le chargement
-  return Z0 + 0.15 + 1.45 * (t - T_MES);                 // il traverse pendant la mesure
+  return Z0 + 0.15 + VSPEED * (t - T_MES);               // il traverse pendant la mesure
 }
 const moving = t => t < T_TOUCH || t >= T_MES;
 function drawAt(t) {
@@ -169,17 +179,32 @@ function drawAt(t) {
       ctx.filter = `blur(${22 * S}px)`; ctx.globalAlpha = 0.45; ctx.beginPath(); poly(quad)(); ctx.fill(); ctx.filter = 'none'; ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     } else glow(poly(quad), '#3a4a7a', 2 * S, t < T_LOAD ? 0.35 : 0.12);
   }
-  // lui, de dos (vu d'en haut) : il marche, s'arrete pile quand son pied touche la 1re case, puis repart
-  const z = manZ(t), [fx, fy] = proj(0, z), k = 1.75 * sc_(z) / (880 * S);
-  const step = moving(t) ? Math.sin(Math.PI * (t < T_TOUCH ? t : t - T_MES) / 0.5) : 0;      // un pas toutes les 0,5 s
-  const p = { torse: Math.PI, brasG: -0.3 + 0.12 * step, avG: -0.12, brasD: 0.3 + 0.12 * step, avD: 0.12,
-    cuisseG: -0.12 + 0.1 * Math.max(0, step), tibiaG: -0.05 - 0.5 * Math.max(0, step), cuisseD: 0.12 + 0.1 * Math.max(0, -step), tibiaD: 0.05 + 0.5 * Math.max(0, -step), tete: 0 };
-  ctx.save(); ctx.translate(fx, fy); ctx.scale(k, k); ctx.translate(-W / 2, -H / 2);
-  const sk = skeleton(p, W / 2, H / 2 - (L.cuisse + L.tibia) * S * 0.98 - 6 * S * Math.abs(step));
+  // lui : la marche naturelle calculee en 3D (jambes et bras dans le plan de la marche), vue de dos depuis la camera en hauteur
+  const walkT = (t < T_TOUCH ? t : t < T_MES ? T_TOUCH : t - (T_MES - T_TOUCH)) + WOFF, phw = (walkT / CYCLE) % 1;
+  const zf = manZ(t), A = legAngles(phw), B = legAngles((phw + 0.5) % 1);
+  const drop = ([th, sh]) => LT * Math.cos(th) + LS * Math.cos(sh);
+  const hipH = Math.max(drop(A), drop(B)) + 0.012;
+  const f = 1400 * S, P3 = (x, h, z) => { const zz = Math.max(0.5, z - CAMZ); return [W / 2 + x * f / zz, H * 0.18 + (6 - h) * f / zz]; };
+  const k = 1.75 * sc_(zf) / (880 * S), [ax, ay] = P3(0, 0, zf);
+  const loc = ([x, y]) => [ax + (x - ax) / k, ay + (y - ay) / k];          // ecran -> repere du modele (epaisseur du neon constante)
+  const pt = (x, h, z) => loc(P3(x, h, zf + z));
+  const crv = [];
+  const limb = (a0, j, e) => crv.push([a0[0], a0[1], 2 * j[0] - (a0[0] + e[0]) / 2, 2 * j[1] - (a0[1] + e[1]) / 2, e[0], e[1]]);
+  const leg = (side, [th, sh]) => { const hx = side * 0.11, hip = [hx, hipH, 0], kn = [hx, hipH - LT * Math.cos(th), LT * Math.sin(th)], ft = [hx, kn[1] - LS * Math.cos(sh), kn[2] + LS * Math.sin(sh)];
+    limb(pt(...hip), pt(...kn), pt(...ft)); };
+  leg(1, A); leg(-1, B);                                   // jambe droite = A, gauche = B (en opposition)
+  const lean = 0.05, sh = [0, hipH + LTO * Math.cos(lean), LTO * Math.sin(lean)], mid = [0, hipH + LTO * 0.5, LTO * 0.5 * Math.sin(lean)];
+  limb(pt(0, hipH, 0), pt(...mid), pt(...sh));
+  const arm = (side, a) => { const s0 = [side * 0.2, sh[1] - 0.03, sh[2]], el = [side * 0.25, s0[1] - LA * Math.cos(a), s0[2] + LA * Math.sin(a)], hd = [side * 0.27, el[1] - LF * Math.cos(a + 0.12), el[2] + LF * Math.sin(a + 0.12)];
+    crv.push([...pt(...sh), ...pt(...s0), ...pt(...s0)]); limb(pt(...s0), pt(...el), pt(...hd)); };
+  const aA = -0.22 * Math.cos(2 * Math.PI * phw); arm(1, -aA); arm(-1, aA);  // bras oppose a la jambe du meme cote
+  const tilt = -0.45, head = pt(0, sh[1] + LNK + RH * 1.05 * Math.cos(tilt), sh[2] - RH * 1.05 * Math.sin(tilt));
+  const skl = { crv, head };
+  ctx.save(); ctx.translate(ax, ay); ctx.scale(k, k); ctx.translate(-ax, -ay);
   ctx.strokeStyle = '#000'; ctx.fillStyle = '#000'; ctx.lineWidth = LIMB; ctx.lineCap = ctx.lineJoin = 'round';
-  ctx.beginPath(); for (const [x1, y1, cx, cy, x2, y2] of sk.crv) { ctx.moveTo(x1, y1); ctx.quadraticCurveTo(cx, cy, x2, y2); } ctx.stroke();
-  ctx.beginPath(); ctx.arc(sk.head[0], sk.head[1], L.tete * S, 0, 7); ctx.fill();
-  drawNeon(sk, 1); drawNeon(sk, 0.7); ctx.restore();          // neon renforce pour ressortir sur le passage allume
+  ctx.beginPath(); for (const [x1, y1, cx, cy, x2, y2] of crv) { ctx.moveTo(x1, y1); ctx.quadraticCurveTo(cx, cy, x2, y2); } ctx.stroke();
+  ctx.beginPath(); ctx.arc(head[0], head[1], L.tete * S, 0, 7); ctx.fill();
+  drawNeon(skl, 1); drawNeon(skl, 0.7); ctx.restore();
 }
 window.END = 10;
 window.TIMES = { T_MES, TRI };
