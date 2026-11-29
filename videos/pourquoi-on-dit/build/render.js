@@ -8,6 +8,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
 
 const DIR = __dirname, OUT = path.join(DIR, '..', 'pourquoi-on-dit-poser-un-lapin.mp4');
 const VOICE = process.argv[2] ? path.resolve(process.argv[2]) : null;
+const WORDS_FILE = process.argv[3] || 'mots_hugo.json';   // minutage mot à mot
+const MUSIC = process.argv[4] ? path.resolve(process.argv[4]) : null; // beat de fond (atténué sous la voix)
 const FPS = 30;
 const CHARS = [76, 118, 47, 172, 137, 159, 125]; // longueur des 7 paragraphes (pour retrouver les coupures)
 
@@ -66,9 +68,9 @@ const SFX = {
   const port = srv.address().port;
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
-  const useWords = VOICE && fs.existsSync(path.join(DIR, 'mots_hugo.json')); // minutage mot à mot (transcription ElevenLabs)
-  const q = `total=${total}` + (useWords ? '&words=1' : timings ? `&timings=${encodeURIComponent(JSON.stringify(timings))}` : '');
-  if (useWords) console.log('calage mot à mot : mots_hugo.json');
+  const useWords = VOICE && fs.existsSync(path.join(DIR, WORDS_FILE)); // minutage mot à mot (transcription ElevenLabs)
+  const q = `total=${total}` + (useWords ? `&words=${encodeURIComponent(WORDS_FILE)}` : timings ? `&timings=${encodeURIComponent(JSON.stringify(timings))}` : '');
+  if (useWords) console.log('calage mot à mot :', WORDS_FILE);
   await page.goto(`http://localhost:${port}/video.html?${q}`);
   await page.evaluate(() => window.ready);
   const events = await page.evaluate(() => window.EVENTS);
@@ -88,7 +90,13 @@ const SFX = {
   // mixage : voix + bruitages
   const args = ['-y', '-loglevel', 'error', '-i', silent];
   const filters = []; const labels = []; let idx = 1;
-  if (VOICE) { args.push('-i', VOICE); filters.push(`[${idx}:a]aresample=48000,volume=1.0[v]`); labels.push('[v]'); idx++; }
+  if (VOICE && MUSIC) {
+    args.push('-i', VOICE, '-i', MUSIC);
+    filters.push(`[${idx}:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[v][vk]`);
+    filters.push(`[${idx + 1}:a]aresample=48000,aformat=channel_layouts=stereo,volume=0.32[m0]`);
+    filters.push(`[m0][vk]sidechaincompress=threshold=0.03:ratio=6:attack=15:release=250[m]`);
+    labels.push('[v]', '[m]'); idx += 2;
+  } else if (VOICE) { args.push('-i', VOICE); filters.push(`[${idx}:a]aresample=48000,volume=1.0[v]`); labels.push('[v]'); idx++; }
   events.forEach((e, j) => {
     args.push('-f', 'lavfi', '-i', SFX[e.k]);
     const ms = Math.max(0, Math.round(e.t * 1000));

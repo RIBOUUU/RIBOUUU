@@ -95,7 +95,7 @@ async function init() {
   await document.fonts.load('900 80px "Inter Display"'); await document.fonts.load('700 80px "Inter Display"');
   await document.fonts.load('italic 700 80px "DejaVu Serif"'); await document.fonts.load('700 80px "DejaVu Serif"');
   makeGrain();
-  if (P.get('words')) WORDS = await (await fetch('mots_hugo.json')).json();
+  if (P.get('words')) WORDS = await (await fetch(P.get('words') === '1' ? 'mots_hugo.json' : P.get('words'))).json();
   setup();
 }
 
@@ -162,7 +162,7 @@ function buildCap() {
   const out = [];
   if (WORDS) {
     WORDS.forEach(p => { let g = [];
-      p.forEach((w, j) => { g.push(w); const gap = j < p.length - 1 ? p[j + 1].s - w.e : 9; if (g.length === 4 || gap > .3 || /[.,…:?!]$/.test(w.w) && g.length >= 2 || j === p.length - 1) { out.push({ words: g, s: g[0].s, e: g[g.length - 1].e }); g = []; } }); });
+      p.forEach((w, j) => { g.push(w); const gap = j < p.length - 1 ? p[j + 1].s - w.e : 9; if (g.length === 4 || gap > .3 || /\?$/.test(w.w) || /[.,…:?!]$/.test(w.w) && g.length >= 2 || j === p.length - 1) { out.push({ words: g, s: g[0].s, e: g[g.length - 1].e }); g = []; } }); });
     return out;
   }
   PARAS.forEach((p, i) => {
@@ -176,14 +176,15 @@ function buildCap() {
 const HILITE = /lapin|girafe|faux|arnaque|paie|payer|venir|dame|monsieur|pire|mignonne|théorie|1880|argot/i;
 function captions(t) {
   const g = CAP.find(c => t >= c.s && t < c.e + .12); if (!g) return;
-  font(64); const widths = g.words.map(w => ctx.measureText(w.w).width), GAP = 22;
+  const SZ = 76; font(SZ); const widths = g.words.map(w => ctx.measureText(w.w).width), GAP = 30;
   const total = widths.reduce((a, b) => a + b, 0) + GAP * (widths.length - 1); let x = -total / 2;
-  const pop = eBack(prog(t, g.s, g.s + .18));
-  at(540, 1470, lerp(.85, 1, pop), 0, () => {
+  const pop = eBack(prog(t, g.s, g.s + .16)), gi = CAP.indexOf(g), tilt = (gi % 2 ? 1 : -1) * .025;
+  at(540, 1470, lerp(.6, 1, pop), tilt, () => {
     g.words.forEach((w, i) => {
       const cur = t >= w.s && t < w.e + .05, col = cur ? '#ffd23f' : (HILITE.test(w.w) ? '#ffe68a' : '#ffffff');
       const xx = x + widths[i] / 2;
-      at(xx, 0, cur ? 1.06 : 1, 0, () => txt(w.w, 0, 0, 64, col, { align: 'center', stroke: 12, strokeCol: 'rgba(0,0,0,.85)', shY: 6 }));
+      const kc = cur ? eBack(prog(t, w.s, w.s + .12)) : 0;
+      at(xx, -kc * 8, cur ? lerp(1, 1.07, kc) : 1, 0, () => txt(w.w, 0, 0, SZ, col, { align: 'center', stroke: 14, strokeCol: 'rgba(0,0,0,.9)', shY: 7 }));
       x += widths[i] + GAP;
     });
   });
@@ -311,10 +312,14 @@ function render(t) {
   const [a, b] = SC[i], u = t - a, d = b - a;
   // petit tremblement sur les impacts
   const sh = shakeAt(t); ctx.save(); ctx.translate(sh[0], sh[1]);
+  const z = 1 + punchAt(t) + beatPulse(t);
+  const whip = i > 0 ? (1 - eOut(prog(u, 0, .2))) : 0;
+  ctx.translate(540 + whip * 420, 960); ctx.scale(z, z); ctx.translate(-540, -960);
   S[i](u, d, t);
   ctx.restore();
-  // fondu entre scènes
-  const fin = clamp(1 - u / .18); if (i > 0 && fin > 0) withAlpha(fin, () => { ctx.fillStyle = (i === 3) ? '#fff8e8' : '#000'; ctx.fillRect(0, 0, W, H); });
+  // flash blanc à chaque changement de scène et sur les impacts
+  const fl = Math.max(i > 0 ? clamp(1 - u / .12) * .7 : 0, flashAt(t));
+  if (fl > 0) withAlpha(fl, () => { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H); });
   grain(t, i === 3 || i === 4 ? .22 : .12);
   // barre de progression
   rr(90, 110, 900, 8, 4); ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fill();
@@ -333,6 +338,19 @@ function events() {
   e.push({ t: s(6) + .25, k: 'notif' }, { t: s(6) + 1.3, k: 'pop' }, { t: A('envoie', 6, .55) - .2, k: 'impact' });
   return e.filter(x => x.t >= 0);
 }
+// zoom « punch » au début de chaque sous-titre et sur les impacts
+function punchAt(t) {
+  let p = 0;
+  for (const c of CAP) { const k = (t - c.s) / .22; if (k >= 0 && k < 1) p = Math.max(p, .03 * (1 - k) * (1 - k)); }
+  for (const e of EVENTS) if (e.k === 'impact' || e.k === 'stamp') { const k = (t - e.t) / .3; if (k >= 0 && k < 1) p = Math.max(p, .07 * (1 - k) * (1 - k)); }
+  return p;
+}
+// pulsation légère calée sur le beat (128 BPM), coupée pendant le suspense
+function beatPulse(t) {
+  if (WORDS && t >= WORDS[2][0].s - .05 && t < WORDS[3][0].s) return 0;
+  const b = 60 / 128, ph = (t % b) / b; return .012 * Math.exp(-ph * 9);
+}
+function flashAt(t) { let f = 0; for (const e of EVENTS) if (e.k === 'impact') { const k = (t - e.t) / .1; if (k >= 0 && k < 1) f = Math.max(f, .22 * (1 - k)); } return f; }
 function shakeAt(t) {
   let m = 0; for (const e of EVENTS) if ((e.k === 'impact' || e.k === 'stamp') && t >= e.t && t < e.t + .25) m = Math.max(m, (1 - (t - e.t) / .25) * 14);
   return m ? [Math.sin(t * 190) * m, Math.cos(t * 160) * m] : [0, 0];
