@@ -93,8 +93,8 @@ const CYCLE = 1.25;                                     // duree d'un cycle comp
 function legAngles(ph) {                                // ph 0 = talon qui touche le sol devant
   const th = 0.34 * Math.cos(2 * Math.PI * ph);        // cuisse : devant -> derriere (appui) -> devant (balancier)
   // genou : une seule courbe continue (aucun saut) - petit amorti a la pose, puis flexion douce du decollage au balancier
-  let k = ph < 0.15 ? 0.1 * Math.sin(Math.PI * ph / 0.15) : 0;
-  if (ph > 0.35) k = 0.85 * Math.pow(Math.sin(Math.PI * (ph - 0.35) / 0.65), 1.3);
+  let k = ph < 0.18 ? 0.22 * Math.sin(Math.PI * ph / 0.18) : 0;
+  if (ph > 0.35) k = 1.3 * Math.pow(Math.sin(Math.PI * (ph - 0.35) / 0.65), 1.2);    // genoux bien plies
   return [th, th - k];
 }
 function walkPose(t) {

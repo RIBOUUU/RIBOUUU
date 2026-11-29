@@ -145,8 +145,8 @@ const Z0 = 2.0, Z1 = 11.0, NB = 8, BW = (Z1 - Z0) / (2 * NB - 1);
 const CYCLE = 1.25, WOFF = 0.5;                         // meme marche que celle reglee de profil
 function legAngles(ph) {
   const th = 0.34 * Math.cos(2 * Math.PI * ph);
-  let k = ph < 0.15 ? 0.1 * Math.sin(Math.PI * ph / 0.15) : 0;
-  if (ph > 0.35) k = 0.85 * Math.pow(Math.sin(Math.PI * (ph - 0.35) / 0.65), 1.3);
+  let k = ph < 0.18 ? 0.22 * Math.sin(Math.PI * ph / 0.18) : 0;
+  if (ph > 0.35) k = 1.3 * Math.pow(Math.sin(Math.PI * (ph - 0.35) / 0.65), 1.2);    // genoux bien plies
   return [th, th - k];
 }
 const M = 1 / 503;                                       // unites du modele -> metres (1,75 m = 880 unites)
