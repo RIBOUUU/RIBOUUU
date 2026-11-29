@@ -223,6 +223,7 @@ const doveSit = (cx, cy, size, flip) => smooth(SOL.map(([x, y]) => [cx + size * 
 // Juste avant le coup de pied, la camera passe a la 1re personne : on voit son pied frapper la canette.
 // La canette s'envole puis rebondit 4 fois (grand rebond puis de plus en plus petit) : chaque impact = un triolet -> 4 impacts = 1 mesure.
 // A chaque nouvelle mesure, il retape dedans.
+const smooth01 = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
 const SW = 0.15;                                          // hauteur du trottoir
 const T_K1 = 3.2;                           // 1er coup de pied ; vol jusqu'au 1er impact
 const S0 = T_K1;                                        // le coup de pied joue la 1re note                                     // debut de la mesure 3 (1er impact)
@@ -230,14 +231,23 @@ const NMES = 2;                                           // mesures 3 et 4
 const GAP = 2 * CYCLE;                                    // petit silence entre deux mesures (multiple du pas : il frappe toujours du meme pied)
 const PER = MES + GAP, KICKS = [...Array(NMES)].map((_, m) => T_K1 + m * PER);
 const PHK = 0.9;                                          // phase de la jambe droite au moment du coup de pied (pied qui part vers l'avant)
-const walkTc = t => t - T_K1 + PHK * CYCLE;
-const manZc = t => VSPEED * t;                            // il ne s'arrete jamais
+// ===== MESURE 5 : LE BALLON DE LA PETITE FILLE =====
+// Pendant que la canette rebondit, la petite fille (plus loin sur le trottoir) lache son ballon et tombe a genoux, triste.
+// Le ballon derive vers lui ; il l'attrape, marche jusqu'a elle et le lui rend ; elle se releve -> SEULEMENT LA le ballon
+// se charge (se remplit) puis clignote sur chaque note de la mesure 5 (avec la melodie qui entre).
+const T_LOSE = 5.0, T_CATCH = 17.2, T_STOP = 19.6, T_GIVE = T_STOP + 0.2, T_TAKE = T_GIVE + 0.8, T_UP = T_TAKE + 0.8;
+const T_LOAD5 = T_UP, T_M5 = T_LOAD5 + 1.15;
+const effT = t => { const a = T_STOP - 0.4; if (t < a) return t; const tau = Math.min(0.8, t - a); return a + tau - tau * tau / 1.6; };   // il ralentit puis s'arrete devant elle
+const STOPB = t => smooth01(T_STOP - 0.3, T_STOP + 0.4, t);
+const walkTc = t => effT(t) - T_K1 + PHK * CYCLE;
+const manZc = t => VSPEED * effT(t);
+const GX = -0.75, GZ = VSPEED * T_STOP + 0.7, GH = 1.08;     // la petite fille : sur le trottoir cote facades, devant l'endroit ou il s'arrete
 function legA(t) {                                        // jambe droite, avec le coup de pied autour de chaque frappe
   const ph = (walkTc(t) / CYCLE) % 1; let [th, sh] = legAngles(ph); const k = th - sh;
   let b = 0; for (const K of KICKS) b = Math.max(b, Math.exp(-(((t - K) / 0.2) ** 2)));
-  th += 0.45 * b; return [th, th - k * (1 - 0.8 * b)];
+  th += 0.45 * b; const st = 1 - STOPB(t); return [th * st, (th - k * (1 - 0.8 * b)) * st];
 }
-const legB = t => legAngles(((walkTc(t) / CYCLE) + 0.5) % 1);
+const legB = t => { const st = 1 - STOPB(t); return legAngles(((walkTc(t) / CYCLE) + 0.5) % 1).map(a => a * st); };
 const drop = ([th, sh]) => LT * Math.cos(th) + LS * Math.cos(sh);
 const hipHc = t => Math.max(drop(legA(t)), drop(legB(t))) + 0.012;
 function footA(t) { const [th, sh] = legA(t); return [0.11, SW + hipHc(t) - drop([th, sh]), manZc(t) + LT * Math.sin(th) + LS * Math.sin(sh)]; }
@@ -259,6 +269,7 @@ function canAt(t) {                                       // -> {x, h, z, rot, f
   const u = Math.min(1, tt / TRI), e = 1 - (1 - u) * (1 - u);
   return { x: 0.11 + 0.04 * Math.sin(NB_ARC), h: SW, z: z + dist * ROLL_D * e, rot, flash };
 }
+function canAt2(t) { const c = canAt(t), K = KICKS[NMES - 1]; if (t > K) c.x += 0.9 * smooth01(0, MES + TRI, t - K); return c; }   // la derniere fois elle file vers le caniveau
 // camera : C, T sans troncature (decoupe propre des lignes derriere la camera)
 function P3c(x, h, z) { const d = [x - CAM.C[0], h - CAM.C[1], z - CAM.C[2]];
   return [d[0] * CB.r[0] + d[1] * CB.r[1] + d[2] * CB.r[2], d[0] * CB.u[0] + d[1] * CB.u[1] + d[2] * CB.u[2], d[0] * CB.f[0] + d[1] * CB.f[1] + d[2] * CB.f[2]]; }
@@ -269,7 +280,80 @@ function seg(a, b) {                                      // ajoute un segment 3
   if (B[2] < N) { const u = (A[2] - N) / (A[2] - B[2]); B = A.map((v, i) => v + (B[i] - v) * u); }
   ctx.moveTo(...scr(A)); ctx.lineTo(...scr(B));
 }
-const smooth01 = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
+
+// poses de la petite fille, de PROFIL, tournee vers la droite (+ = vers l'avant) ; on la retourne ensuite (elle regarde le trottoir)
+const GP = {
+  tenir:  { torse: Math.PI, brasG: -0.2, avG: -0.1, brasD: 2.55, avD: 2.85, cuisseG: -0.06, tibiaG: -0.06, cuisseD: 0.06, tibiaD: 0.04, tete: 0.05, queue: 0 },
+  perdu:  { torse: Math.PI + 0.1, brasG: 2.3, avG: 2.6, brasD: 2.75, avD: 3.0, cuisseG: -0.05, tibiaG: -0.1, cuisseD: 0.08, tibiaD: 0.02, tete: 0.35, queue: 0.4 },
+  genoux: { torse: Math.PI - 0.55, brasG: 0.35, avG: 1.3, brasD: 0.55, avD: 1.5, cuisseG: 1.3, tibiaG: -1.62, cuisseD: 1.38, tibiaD: -1.55, tete: -0.5, queue: -0.3 },
+  prendre:{ torse: Math.PI - 0.15, brasG: 0.3, avG: 0.5, brasD: 1.9, avD: 2.1, cuisseG: 0.9, tibiaG: -1.4, cuisseD: 1.0, tibiaD: -1.3, tete: 0.15, queue: 0 },
+  debout: { torse: Math.PI, brasG: -0.35, avG: -0.6, brasD: 2.65, avD: 2.95, cuisseG: -0.08, tibiaG: -0.04, cuisseD: 0.08, tibiaD: 0.04, tete: 0.2, queue: 0.3 },
+};
+function girlPose(t) {
+  const K = [[0, 'tenir'], [T_LOSE, 'tenir'], [T_LOSE + 0.35, 'perdu'], [T_LOSE + 1.4, 'perdu'], [T_LOSE + 2.4, 'genoux'], [T_GIVE + 0.2, 'genoux'], [T_TAKE, 'prendre'], [T_UP, 'debout']];
+  let q = 0; while (q < K.length - 2 && t > K[q + 1][0]) q++;
+  const u = ease(Math.min(1, Math.max(0, (t - K[q][0]) / Math.max(1e-6, K[q + 1][0] - K[q][0]))));
+  const p = lerpPose(GP[K[q][1]], GP[K[q + 1][1]], u);
+  const sob = smooth01(T_LOSE + 2.2, T_LOSE + 2.8, t) * (1 - smooth01(T_GIVE, T_TAKE, t));   // elle sanglote
+  p.torse += 0.035 * sob * Math.sin(2 * Math.PI * t * 2.6); p.tete += 0.06 * sob * Math.sin(2 * Math.PI * t * 2.6 + 1);
+  const joy = smooth01(T_UP, T_UP + 0.5, t);                                                 // contente : elle sautille un peu
+  p.brasG += joy * 0.25 * Math.sin(2 * Math.PI * (t - T_UP) / (2 * TRI)); p.queue += joy * 0.4 * Math.sin(2 * Math.PI * (t - T_UP) / TRI);
+  return mirror(p);
+}
+function girlSkel(t) {                                     // squelette a l'ecran + echelle ; ses pieds (ou genoux) touchent le trottoir
+  const [ax, ay] = P3w(GX, SW, GZ), k = GH * Math.max(sc_(GZ), Math.abs(P3w(GX + 1, SW, GZ)[0] - ax)) / (880 * S);
+  const p = girlPose(t), s0 = skeleton(p, 0, 0, true); let low = -1e9;
+  for (const [x1, y1, cx, cy, x2, y2] of s0.crv) for (let i = 0; i <= 8; i++) { const u = i / 8, y = (1 - u) * (1 - u) * y1 + 2 * u * (1 - u) * cy + u * u * y2; low = Math.max(low, y); }
+  const hop = 18 * S * Math.max(0, Math.sin(2 * Math.PI * (t - T_UP) / (2 * TRI))) * smooth01(T_UP, T_UP + 0.5, t);
+  const sk = skeleton(p, ax, ay - low - 0.5 * TUBE - hop, true);
+  const hand = sk.crv[2].slice(4, 6), scrP = ([x, y]) => [ax + (x - ax) * k, ay + (y - ay) * k];
+  return { sk, k, ax, ay, hand: scrP(hand) };
+}
+// le ballon (position dans le monde) : tenu par elle -> s'envole et derive vers lui -> dans sa main -> rendu a la petite fille
+const HAND_H = t => [0.2, SW + 1.15, manZc(t) + 0.8];             // sa main qui tient la ficelle (devant lui, en bas de l'image)
+const lerp3 = (a, b, u) => a.map((v, i) => v + (b[i] - v) * u);
+function balloonW(t) {
+  const G0 = [GX + 0.12, SW + GH + 0.5, GZ];
+  if (t < T_LOSE) return [G0[0] + 0.03 * Math.sin(t * 1.7), G0[1] + 0.02 * Math.sin(t * 2.3), G0[2]];
+  if (t < T_CATCH) { const u = (t - T_LOSE) / (T_CATCH - T_LOSE), e = ease(u), C = lerp3(HAND_H(T_CATCH), [0, 0.45, 0.05], 1);
+    const Cb = [HAND_H(T_CATCH)[0] + 0.05, HAND_H(T_CATCH)[1] + 0.45, HAND_H(T_CATCH)[2] + 0.35];
+    const P1 = [GX + 0.4, SW + 3.6, GZ - 2.5], P2 = [0.9, SW + 2.6, Cb[2] + 2.5];
+    const b = (a, c, d, f) => a * (1 - e) ** 3 + 3 * c * e * (1 - e) ** 2 + 3 * d * e * e * (1 - e) + f * e ** 3;
+    const w = Math.sin(Math.PI * u);
+    return [b(G0[0], P1[0], P2[0], Cb[0]) + 0.35 * w * Math.sin(t * 1.3), b(G0[1], P1[1], P2[1], Cb[1]) + 0.15 * w * Math.sin(t * 2.1), b(G0[2], P1[2], P2[2], Cb[2])]; }
+  const hw = handW(t);
+  const mine = [hw[0] + 0.05 + 0.03 * Math.sin(t * 1.9), hw[1] + 0.45, hw[2] + 0.35];
+  const hers = [GX + 0.22 + 0.03 * Math.sin(t * 1.7), SW + GH + 0.45, GZ - 0.02];
+  return lerp3(mine, hers, smooth01(T_TAKE - 0.1, T_TAKE + 0.5, t));
+}
+function handW(t) {                                          // sa main : monte attraper la ficelle, la tient, la tend vers elle, puis redescend
+  const rest = [0.3, SW + 0.7, manZc(t) + 0.35], hold = HAND_H(t), give = [GX + 0.35, SW + GH * 0.85, GZ - 0.1];
+  let h = lerp3(rest, hold, smooth01(T_CATCH - 0.7, T_CATCH, t));
+  h = lerp3(h, give, smooth01(T_GIVE, T_TAKE, t));
+  return lerp3(h, rest, smooth01(T_TAKE + 0.3, T_TAKE + 1.2, t));
+}
+const armOn = t => t > T_CATCH - 0.7 && t < T_TAKE + 1.2;
+const COLB = '#ff3d6e';
+function drawBalloon(t, stringFrom) {
+  const b = balloonW(t), [bx, by] = P3w(...b), r = 0.17 * sc_(b[2]) * 1.0, rx = r * 0.86;
+  const tiltA = 0.12 * Math.sin(t * 1.4);
+  const shape = () => { ctx.ellipse(bx, by, rx, r, tiltA, 0, 7); };
+  const knot = [bx - Math.sin(tiltA) * r, by + Math.cos(tiltA) * r];
+  // fil : courbe souple jusqu'a la main
+  if (stringFrom) glow(() => { ctx.moveTo(...knot); const mx = (knot[0] + stringFrom[0]) / 2 + 12 * S * Math.sin(t * 2.3), my = (knot[1] + stringFrom[1]) / 2; ctx.quadraticCurveTo(mx, my, ...stringFrom); }, '#ffd0dc', 1.4 * S, 0.7);
+  // chargement : le ballon se remplit de bas en haut, puis il clignote sur chaque note
+  const loading = t >= T_LOAD5 && t < T_M5, fillU = Math.min(1, Math.max(0, (t - T_LOAD5 - 0.15) / 1.0));
+  const playing = t >= T_M5 && t < T_M5 + MES + 0.3, ph = playing ? ((t - T_M5) % TRI) / TRI : 1, on = playing && ph < 0.55, after = t >= T_M5 + MES + 0.3;
+  let k = 0.75; if (loading) k = 0.8 + 0.6 * Math.exp(-(t - T_LOAD5) / 0.3); if (on) k = 1.5; if (after) k = 1.2;
+  ctx.globalCompositeOperation = 'lighter';
+  if (loading && fillU > 0) { ctx.save(); ctx.beginPath(); shape(); ctx.clip(); ctx.globalAlpha = 0.6; ctx.fillStyle = COLB; ctx.fillRect(bx - r * 2, by + r - 2 * r * fillU, r * 4, 2 * r * fillU + 2); ctx.restore(); }
+  if (on || after) { ctx.globalAlpha = on ? 0.85 : 0.55; ctx.fillStyle = COLB; ctx.beginPath(); shape(); ctx.fill(); ctx.filter = `blur(${26 * S}px)`; ctx.globalAlpha = on ? 0.6 : 0.35; ctx.beginPath(); shape(); ctx.fill(); ctx.filter = 'none'; }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  glow(shape, COLB, Math.max(2, 3.5 * S * Math.min(1.5, r / (40 * S))), k);
+  glow(() => { ctx.moveTo(knot[0] - 0.12 * r, knot[1] + 0.14 * r); ctx.lineTo(knot[0], knot[1] - 0.02 * r); ctx.lineTo(knot[0] + 0.12 * r, knot[1] + 0.14 * r); ctx.closePath(); }, COLB, 2 * S, k);
+  glow(() => { ctx.arc(bx - rx * 0.1, by - r * 0.05, r * 0.6, -2.5, -1.75); }, '#ffe0ea', 2 * S, 0.6 * k);    // reflet
+  return { bx, by };
+}
 
 function drawAt(t) {
   ctx.setTransform(-1, 0, 0, 1, W, 0);                    // image en miroir : il avance vers la DROITE
@@ -277,13 +361,16 @@ function drawAt(t) {
   // ---- camera ----
   { const side = { C: [2.6, 2.4, zf - 4.4], T: [0.1, 0.75, zf + 1.8] };
     const e2 = smooth01(T_K1 - 1.6, T_K1 - 0.7, t);
-    const phh = (walkTc(t) / CYCLE) % 1, bob = 0.045 * Math.cos(4 * Math.PI * phh);
+    const phh = (walkTc(t) / CYCLE) % 1, bob = 0.045 * Math.cos(4 * Math.PI * phh) * (1 - STOPB(t));
     const eye = [-0.05, SW + 1.62 + bob, zf - 0.3];         // un peu en arriere des hanches : on voit ses pieds partir devant
     let foc = 0; for (const K of KICKS) foc = Math.max(foc, smooth01(K - 1.1, K - 0.6, t) * (1 - smooth01(K + 0.1, K + 0.7, t)));
-    let ch = 0, cz = 0; for (let i = -2; i <= 2; i++) { const c = canAt(t + i * 0.12); ch += c.h / 5; cz += c.z / 5; }   // regard lisse qui suit la canette
+    let ch = 0, cz = 0; for (let i = -2; i <= 2; i++) { const c = canAt2(t + i * 0.12); ch += c.h / 5; cz += c.z / 5; }   // regard lisse qui suit la canette
     const follow = [0.08, SW + 0.35 + 0.4 * (ch - SW) + bob * 0.5, Math.max(cz, zf + 2.2) + 1.5];
     const footT = [0.1, SW, zf + 1.3];
-    const tgt = follow.map((v, i) => v + (footT[i] - v) * foc);
+    let tgt = follow.map((v, i) => v + (footT[i] - v) * foc);
+    const bw = smooth01(T_CATCH - 2.2, T_CATCH - 1.3, t) * (1 - smooth01(T_CATCH + 0.2, T_CATCH + 1.2, t)), gw = smooth01(T_CATCH + 0.2, T_CATCH + 1.2, t);
+    const bp = balloonW(t), girlT = [GX * 0.7, SW + 0.75 + 0.25 * smooth01(T_TAKE, T_UP + 0.6, t), GZ];
+    tgt = tgt.map((v, i) => v + (bp[i] - v) * bw); tgt = tgt.map((v, i) => v + (girlT[i] - v) * gw);
     const lerp = (a, b) => a.map((v, i) => v + (b[i] - v) * e2);
     CAM = { C: lerp(side.C, eye), T: lerp(side.T, tgt) }; window.__fp = e2; FOC = 1400 * S * (1 - 0.42 * e2); /* objectif plus large en 1re personne */ camSetup(); }
   clearBg();
@@ -298,13 +385,24 @@ function drawAt(t) {
       seg([XW, 0.6, b + 0.8], [XW, 2.6, b + 0.8]); seg([XW, 2.6, b + 0.8], [XW, 2.6, b + 3.8]); seg([XW, 2.6, b + 3.8], [XW, 0.6, b + 3.8]); seg([XW, 0.6, b + 3.8], [XW, 0.6, b + 0.8]);
       seg([XW, SW, b + 4.6], [XW, 2.3, b + 4.6]); seg([XW, 2.3, b + 4.6], [XW, 2.3, b + 5.8]); seg([XW, 2.3, b + 5.8], [XW, SW, b + 5.8]); } }, '#7a4dff', 2 * S, 0.35);
   // ---- la canette ----
-  const c = canAt(t), cp = P3c(c.x, c.h, c.z);
+  const c = canAt2(t), cp = P3c(c.x, c.h, c.z);
   if (cp[2] > 0.3) {
     const hh = 0.17, lyr = Math.abs(Math.sin(c.rot)), mid = c.h + 0.5 * hh * (1 - lyr) + 0.034 * lyr;
     const [px, py] = scr(P3c(c.x, mid, c.z)), size = sc_(c.z) * hh;
     if (c.flash > 0.02) { const [gx, gy] = scr(P3c(c.x, SW, c.z)); halo(gx, gy, size * (0.8 + 1.5 * (1 - c.flash)), '#3fe8ff', 0.5 * c.flash); }
     canette(px, py, size, c.rot, 1 + 0.8 * c.flash);
   }
+  // ---- la petite fille (rose) ----
+  const g = girlSkel(t);
+  if (P3c(GX, SW, GZ)[2] > 0.4) {
+    ctx.save(); ctx.translate(g.ax, g.ay); ctx.scale(g.k, g.k); ctx.translate(-g.ax, -g.ay);
+    ctx.strokeStyle = '#000'; ctx.lineWidth = LIMB; ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.beginPath(); for (const [x1, y1, cx, cy, x2, y2] of g.sk.crv) { ctx.moveTo(x1, y1); ctx.quadraticCurveTo(cx, cy, x2, y2); } ctx.stroke();
+    drawNeon(g.sk, 1, '#ff4fb8', '#ffb3e0'); drawNeon(g.sk, 0.7, '#ff4fb8', '#ffb3e0'); ctx.restore();
+  }
+  // ---- le ballon : la ficelle part de la main de celui qui le tient ----
+  const holder = t < T_LOSE ? g.hand : (t >= T_CATCH && t < T_TAKE + 0.2) ? P3w(...handW(t)) : t >= T_TAKE + 0.2 ? g.hand : null;
+  if (P3c(...balloonW(t))[2] > 0.3) drawBalloon(t, holder);
   // ---- lui ----
   const fp = window.__fp || 0, A = legA(t), B = legB(t), hipH = hipHc(t) + SW;
   const [ax, ay] = P3w(0, SW, zf), k = 1.75 * Math.max(sc_(zf), Math.abs(P3w(1, SW, zf)[0] - ax)) / (880 * S);   // echelle : on prend le plus grand (vue plongeante)
@@ -315,7 +413,8 @@ function drawAt(t) {
   const leg = (side, [th, sh]) => { const hx = side * 0.11, hip = [hx, hipH, 0], kn = [hx, hipH - LT * Math.cos(th), LT * Math.sin(th)], ft = [hx, kn[1] - LS * Math.cos(sh), kn[2] + LS * Math.sin(sh)];
     limb(pt(...hip), pt(...kn), pt(...ft)); };
   leg(1, A); leg(-1, B);
-  let skl;
+  let skl, armC = null;
+  const legF = fp < 0.85 ? 1 : 1 - smooth01(T_CATCH - 0.2, T_CATCH + 0.7, t);   // quand il releve la tete vers le ballon, ses jambes sortent du champ
   if (fp < 0.85) {                                         // en 1re personne on ne voit plus que ses jambes
     const phw = (walkTc(t) / CYCLE) % 1, lean = 0.05, sh = [0, hipH + LTO * Math.cos(lean), LTO * Math.sin(lean)], mid = [0, hipH + LTO * 0.5, LTO * 0.5 * Math.sin(lean)];
     limb(pt(0, hipH, 0), pt(...mid), pt(...sh));
@@ -324,17 +423,30 @@ function drawAt(t) {
     const aA = -0.22 * Math.cos(2 * Math.PI * phw); arm(1, -aA); arm(-1, aA);
     const tilt = -0.8, head = pt(0, sh[1] + LNK + RH * 1.05 * Math.cos(tilt), sh[2] - RH * 1.05 * Math.sin(tilt));
     skl = { crv, head };
-  } else skl = { crv, head: [-9999, -9999] };
+  } else {
+    if (armOn(t)) {                                        // son bras droit entre dans l'image pour attraper / rendre le ballon
+      const hw = handW(t), s0 = [0.3, SW + 0.85, 0.25], hz = hw[2] - zf, el = [(s0[0] + hw[0]) / 2 + 0.04, (s0[1] + hw[1]) / 2 - 0.08, (s0[2] + hz) / 2];   // l'avant-bras entre par le bas de l'image
+      armC = [s0, el, [hw[0], hw[1], hz]];
+    }
+    skl = { crv, head: [-9999, -9999] };
+  }
   ctx.save(); ctx.translate(ax, ay); ctx.scale(k, k); ctx.translate(-ax, -ay);
   ctx.strokeStyle = '#000'; ctx.lineWidth = LIMB; ctx.lineCap = ctx.lineJoin = 'round';
-  ctx.beginPath(); for (const [x1, y1, cx, cy, x2, y2] of crv) { ctx.moveTo(x1, y1); ctx.quadraticCurveTo(cx, cy, x2, y2); } ctx.stroke();
-  if (fp < 0.85) { ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(skl.head[0], skl.head[1], L.tete * S, 0, 7); ctx.fill(); }
-  drawNeon(skl, 1); drawNeon(skl, 0.7); ctx.restore();
+  if (legF > 0.01) {
+    if (legF > 0.5) { ctx.beginPath(); for (const [x1, y1, cx, cy, x2, y2] of crv) { ctx.moveTo(x1, y1); ctx.quadraticCurveTo(cx, cy, x2, y2); } ctx.stroke(); }
+    if (fp < 0.85) { ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(skl.head[0], skl.head[1], L.tete * S, 0, 7); ctx.fill(); }
+    drawNeon(skl, legF); drawNeon(skl, 0.7 * legF);
+  }
+  ctx.restore();
+  if (armC) {                                              // avant-bras : tube plus fin, centre sur sa main
+    const P = armC.map(q => P3w(q[0], q[1], zf + q[2])), [hx_, hy_] = P[2], k2 = k * 0.55, l2 = ([x, y]) => [hx_ + (x - hx_) / k2, hy_ + (y - hy_) / k2];
+    const [a0, j, e] = P.map(l2), ska = { crv: [[a0[0], a0[1], 2 * j[0] - (a0[0] + e[0]) / 2, 2 * j[1] - (a0[1] + e[1]) / 2, e[0], e[1]]], head: [-9999, -9999] };
+    ctx.save(); ctx.translate(hx_, hy_); ctx.scale(k2, k2); ctx.translate(-hx_, -hy_); drawNeon(ska, 1); drawNeon(ska, 0.7); ctx.restore(); }
   // la canette passe devant ses jambes quand elle est plus pres de la camera (rare) : on la redessine par-dessus si elle est devant
   if (cp[2] > 0.3 && cp[2] < P3c(0, SW, zf)[2] - 0.2) { const hh = 0.17, lyr = Math.abs(Math.sin(c.rot)), mid = c.h + 0.5 * hh * (1 - lyr) + 0.034 * lyr; const [px, py] = scr(P3c(c.x, mid, c.z)); canette(px, py, sc_(c.z) * hh, c.rot, 1 + 0.8 * c.flash); }
 }
-window.END = S0 + NMES * MES + (NMES - 1) * GAP + 1.0;
-window.TIMES = { S0, MES, TRI, NMES };
+window.END = T_M5 + MES + 1.6;
+window.TIMES = { S0, MES, TRI, NMES, T_M5 };
 window.renderAt = t => { drawAt(t); return cv.toDataURL('image/jpeg', 0.94); };
 window.READY = true;
 if (!P.has('capture')) { const st = performance.now(); (function loop() { drawAt((performance.now() - st) / 1000); requestAnimationFrame(loop); })(); }
