@@ -220,7 +220,18 @@ const doveSit = (cx, cy, size, flip) => smooth(SOL.map(([x, y]) => [cx + size * 
 function drawAt(t) {
   // camera : derriere lui, en hauteur ; pendant la pause elle tourne autour de lui jusqu'a la vue de cote (pour voir sa vraie demarche)
   { const zf0 = manZ(t), u = Math.min(1, Math.max(0, (t - T_TOUCH - 0.05) / (T_MES - T_TOUCH - 0.1))), e = u * u * (3 - 2 * u), phi = e * Math.PI / 2, dist = 8.5 - 2.3 * e;
-    CAM = { C: [-dist * Math.sin(phi), 6 - 4.6 * e, zf0 - dist * Math.cos(phi)], T: [0, 0.9 * e, zf0 + 3 * (1 - e)] }; camSetup(); }
+    CAM = { C: [-dist * Math.sin(phi), 6 - 4.6 * e, zf0 - dist * Math.cos(phi)], T: [0, 0.9 * e, zf0 + 3 * (1 - e)] };
+    // 2e pause : la camera entre dans sa tete -> vue a la 1re personne ; ensuite elle garde le balancement de la tete a chaque pas
+    const u2 = Math.min(1, Math.max(0, (t - T2_TOUCH - 0.05) / (T2_MES - T2_TOUCH - 0.1))), e2 = u2 * u2 * (3 - 2 * u2);
+    if (e2 > 0) {
+      const wt = (t < T2_MES ? T2_TOUCH - (T_MES - T_TOUCH) : t - (T_MES - T_TOUCH) - (T2_MES - T2_TOUCH)) + WOFF, phh = (wt / CYCLE) % 1;
+      const bob = t >= T2_MES ? 0.045 * Math.cos(4 * Math.PI * phh) : 0;          // la tete monte et descend a chaque pas (2 fois par cycle)
+      const look = t < T2_MES ? 0.5 : 0.5 + Math.min(1.6, (t - T2_MES) * 0.6);   // il regarde les colombes puis les suit des yeux quand elles s'envolent
+      const eye = [0, 1.62 + bob, zf0 + 0.08], tgt = [0, look + bob * 0.6, zf0 + 4.0];
+      const lerp = (a, b) => a.map((v, i) => v + (b[i] - v) * e2);
+      CAM = { C: lerp(CAM.C, eye), T: lerp(CAM.T, tgt) };
+    }
+    window.__fp = e2; camSetup(); }
   CAMZ = -6; clearBg();
   const curb = (z, far) => { glow(() => { const [a1, b1] = proj(-3.2, z), [a2, b2] = proj(3.2, z); ctx.moveTo(a1, b1); ctx.lineTo(a2, b2); }, '#8fa8ff', 4 * S, 0.7);
     const z2 = far ? z + 2.5 : z - 2.5; glow(() => { const [a1, b1] = proj(-3.2, z2), [a2, b2] = proj(3.2, z2); ctx.moveTo(a1, b1); ctx.lineTo(a2, b2); }, '#3b5bff', 2 * S, 0.35);
@@ -248,9 +259,12 @@ function drawAt(t) {
     if (t < T2_MES) { const [px, py] = proj(dx, dz), sz = sc_(dz) * 0.5;
       const k = t < T2_LOAD ? 0.5 : 0.6 + 0.4 * Math.exp(-(t - T2_LOAD) / 0.35);
       glowP(doveSit(px, py, sz, 1), COLC, 3 * S, k, ld2 ? 0.5 * fill2 : 0); continue; }
-    const s2 = t - T2_MES, z = dz + s2 * 1.6, h = 0.25 + s2 * 0.75 + 0.1 * Math.sin(2 * Math.PI * s2 / TRI), [px, py] = P3w(dx, h, z);
-    doveFlyDraw(px, py, sc_(z) * 0.55, -1, (s2 / TRI) % 1, 0.5);
+    // en vue 1re personne elles s'envolent devant lui (plus vite, plus haut, en s'ecartant) pour ne pas lui passer sous le nez
+    const fp = window.__fp || 0, s2 = t - T2_MES, z = dz + s2 * (1.6 + 2.4 * fp), h = 0.25 + s2 * (0.75 + 0.35 * fp) + 0.1 * Math.sin(2 * Math.PI * s2 / TRI);
+    const xx = dx * (1 + fp * s2 * 0.5), [px, py] = P3w(xx, h, z);
+    doveFlyDraw(px, py, Math.min(sc_(z) * 0.55, 70 * S), -1, (s2 / TRI) % 1, 0.5);
   }
+  if ((window.__fp || 0) < 0.85) {
   // lui : la marche naturelle calculee en 3D (jambes et bras dans le plan de la marche), vue de dos depuis la camera en hauteur
   const walkT = (t < T_TOUCH ? t : t < T_MES ? T_TOUCH : t < T2_TOUCH ? t - (T_MES - T_TOUCH) : t < T2_MES ? T2_TOUCH - (T_MES - T_TOUCH) : t - (T_MES - T_TOUCH) - (T2_MES - T2_TOUCH)) + WOFF, phw = (walkT / CYCLE) % 1;
   const zf = manZ(t), A = legAngles(phw), B = legAngles((phw + 0.5) % 1);
@@ -278,6 +292,7 @@ function drawAt(t) {
   ctx.beginPath(); for (const [x1, y1, cx, cy, x2, y2] of crv) { ctx.moveTo(x1, y1); ctx.quadraticCurveTo(cx, cy, x2, y2); } ctx.stroke();
   ctx.beginPath(); ctx.arc(head[0], head[1], L.tete * S, 0, 7); ctx.fill();
   drawNeon(skl, 1); drawNeon(skl, 0.7); ctx.restore();
+  }
 }
 window.END = T2_MES + MES + 0.8;
 window.TIMES = { T_MES, TRI };
